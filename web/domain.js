@@ -135,6 +135,56 @@ export function answerRestriction(player, game, group, now = Date.now()) {
   return until > time ? { until, reason: until > penaltyEnd ? "waiting" : "blocked" } : null;
 }
 
+export function canUseZone(player, zone) {
+  if (player.absent) return false;
+  if (zone === 3) return player.health === 0;
+  if (zone === 2) return player.health > 0 && player.health < maxHealth;
+  return (zone === 0 || zone === 1) && player.health > 0;
+}
+
+export function canBeAttacked(player, attackerId, game, now = Date.now()) {
+  return player.id !== attackerId && !player.absent && player.health > 0 && !isPlayerHidden(player, game, now);
+}
+
+export function recordAnswer(game, playerId, zone, code, correct, targetId, now = Date.now()) {
+  const player = game?.players.find(item => item.id === playerId);
+  if (!player || game.status !== "active") throw new Error("Reprenez la partie pour enregistrer une réponse.");
+  if (!canUseZone(player, zone)) throw new Error("Cette action n’est plus disponible pour cet élève.");
+  if (!game.zones[zone]?.includes(code) || !game.questions.some(question => question.code === code)) {
+    throw new Error("Cette question n’est plus disponible.");
+  }
+  const solved = game.solvedQuestions?.[playerId] ?? [];
+  if (solved.includes(code)) throw new Error("Cet élève a déjà réussi cette question.");
+  if (isPlayerBlocked(player, game, now)) throw new Error("Cet élève est encore bloqué.");
+  if (!correct) {
+    player.blockedUntil = now + answerBlockDuration;
+    return;
+  }
+  const group = answerTurn(game, now).endsAt ? answerGroups(game.players).get(playerId) : null;
+  if (answerRestriction(player, game, group, now)) throw new Error("Ce n’est pas encore le tour de cet élève.");
+
+  if (zone === 0) {
+    const target = game.players.find(item => item.id === targetId);
+    if (!target || !canBeAttacked(target, playerId, game, now)) throw new Error("Choisissez un élève qui peut être attaqué.");
+    target.health--;
+    if (target.health === 0) {
+      target.hidden = false;
+      delete target.hiddenUntil;
+    }
+  } else if (zone === 1) {
+    player.hidden = true;
+    player.hiddenUntil = now + (game.hideMinutes ?? defaultHideMinutes) * 60_000;
+  } else {
+    player.health++;
+    if (zone === 3) {
+      player.hidden = false;
+      delete player.hiddenUntil;
+    }
+  }
+  game.solvedQuestions ??= {};
+  game.solvedQuestions[playerId] = [...solved, code];
+}
+
 function parseRows(text, separator) {
   const rows = [];
   let row = [];

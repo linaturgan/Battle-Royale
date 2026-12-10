@@ -1,8 +1,8 @@
 import {
-  answerBlockDuration, answerGroups, answerRestriction, answerTurn, assignZones, defaultHideMinutes, defaultQuestionCounts,
+  answerBlockDuration, answerGroups, answerRestriction, answerTurn, assignZones, canBeAttacked, canUseZone, defaultHideMinutes, defaultQuestionCounts,
   detectChapterNumber, gameTime, gradeCode, importNames, importQuestions, isPlayerBlocked,
   isPlayerHidden, levels, maxHealth, numberQuestions, playerAvatars, questionSections, questionTextLimit,
-  resurrectionQuestionCount, statuses, studentOrder, zones,
+  recordAnswer, resurrectionQuestionCount, statuses, studentOrder, zones,
 } from "./domain.js";
 import { checkPupilSheet, downloadPdf } from "./pdf.js";
 import { arenaLayout } from "./arena.js";
@@ -21,6 +21,7 @@ const icons = {
   eye: '<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2"/>',
   hidden: '<path d="m3 3 18 18M10 6a9 9 0 0 1 2 0c6 0 10 6 10 6a19 19 0 0 1-3 3m-2 2c-2 1-3 1-5 1-6 0-10-6-10-6a18 18 0 0 1 4-4"/>',
   full: '<path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   heart: '<path d="M12 21S2 15 2 8.7C2 4 8 2 12 7c4-5 10-3 10 1.7C22 15 12 21 12 21Z"/>',
 };
@@ -96,8 +97,8 @@ async function save(change, success) {
   app.setAttribute("aria-busy", "true");
   const focus = document.activeElement?.dataset;
   const session = activeSession;
-  const submit = dialog.querySelector('button[type="submit"]');
-  if (submit) submit.disabled = true;
+  const submissions = [...dialog.querySelectorAll('button[type="submit"]:enabled')];
+  for (const submit of submissions) submit.disabled = true;
   try {
     const next = structuredClone(state);
     change(next);
@@ -128,7 +129,7 @@ async function save(change, success) {
     writeInProgress = false;
     app.removeAttribute("aria-busy");
     if (firebase && !isProjection) refreshWorkspace();
-    if (submit) submit.disabled = false;
+    for (const submit of submissions) submit.disabled = false;
   }
 }
 
@@ -203,29 +204,26 @@ function turnBanner(turn, time) {
   return '<div class="turn-banner turn-' + turn.key + '"><span>' + turn.label + '</span>' + countdown(turn.endsAt, time) + '</div>';
 }
 
-function playerRow(player, { active, avatar, restriction, time }) {
-  const allowed = active && !restriction;
+const zoneIcons = ["bolt", "hidden", "heart", "plus"];
+
+function playerRow(player, { active, avatar, restriction, time, availableZones }) {
   const status = player.absent ? '<span class="badge">Absent</span>' :
     player.health === 0 ? '<span class="badge">Éliminé</span>' :
     player.hidden ? '<span class="badge hidden-label">' + icon("hidden") + "Caché" + countdown(player.hiddenUntil, time) + "</span>" : "";
   const blocked = player.blocked ? '<span class="badge blocked-label">' + icon("close") + "Bloqué" + countdown(player.blockedUntil, time) + "</span>" :
     restriction ? '<span class="badge blocked-label">' + icon("close") + "Attend son tour" + countdown(restriction.until, time) + "</span>" : "";
   const style = player.absent ? "absent" : player.health === 0 ? "eliminated" : "";
-  const detail = '<div class="row-text player-identity"><span class="' + style + '">' + avatarIcon(avatar) + '</span>' +
+  const detail = '<div class="row-text player-identity">' +
+    (player.absent ? "" : '<span class="' + style + '">' + avatarIcon(avatar) + '</span>') +
     '<div class="row-name"><span class="' + style + '">' + h(player.name) + '</span>' + status + blocked + '</div></div>';
   if (player.absent) return "<li>" + detail + "</li>";
-  const wrongAnswer = '<button type="button" class="btn wrong-answer" data-action="wrong" data-id="' + player.id +
-    '" aria-label="Mauvaise réponse de ' + h(player.name) + '"' + (active && !player.blocked ? "" : " disabled") + '>' + icon("close") + 'Erreur</button>';
-  if (player.health === 0) return "<li>" + detail + '<div class="row-actions player-actions">' +
-    wrongAnswer + (active ? '<button type="button" class="btn resurrect-button" data-action="resurrect" data-id="' + player.id + '"' +
-      (allowed ? "" : " disabled") + '>A ressuscité</button>' : "") + hearts(player) + "</div></li>";
-  return "<li>" + detail + '<div class="row-actions player-actions">' + hearts(player) +
-    '<button class="btn control" type="button" data-action="life-down" data-id="' + player.id + '" aria-label="Retirer un point à ' + h(player.name) + '"' +
-    (!active || player.health === 0 ? " disabled" : "") + '>−</button><button class="btn control" type="button" data-action="life-up" data-id="' + player.id +
-    '" aria-label="Rendre un point à ' + h(player.name) + '"' + (!allowed || player.health === maxHealth ? " disabled" : "") + '>+</button>' +
-    '<button class="btn control conceal' + (player.hidden ? " selected" : "") + '" type="button" data-action="conceal" data-id="' + player.id +
-    '" aria-pressed="' + player.hidden + '" aria-label="' + (player.hidden ? "Révéler " : "Cacher ") + h(player.name) + '"' + (!active || (!allowed && !player.hidden) ? " disabled" : "") +
-    ">" + icon(player.hidden ? "hidden" : "eye") + "<span>" + (player.hidden ? "Révéler" : "Cacher") + "</span></button>" + wrongAnswer + "</div></li>";
+  const actionButtons = zones.map((zone, index) =>
+    '<button type="button" class="btn zone-action zone-' + index + '" data-action="answer-zone" data-id="' + h(player.id) +
+    '" data-zone="' + index + '"' + (!active || player.blocked || !availableZones[index] || !canUseZone(player, index) ? " disabled" : "") +
+    '>' + icon(zoneIcons[index]) + zone.title + '</button>').join("");
+  const offTurn = active && !player.blocked && restriction
+    ? button("Erreur hors tour", "wrong", player.id, "wrong-answer", "close") : "";
+  return "<li>" + detail + '<div class="row-actions player-actions">' + hearts(player) + actionButtons + offTurn + "</div></li>";
 }
 
 function correctionPage(game) {
@@ -261,6 +259,7 @@ function gamePage(game, view, now) {
     '<a class="btn outline" href="./?game=' + game.id + '" target="_blank" rel="noopener">' + icon("monitor") + "Afficher au tableau</a>" +
     button("Fiche élèves (PDF)", "pdf", game.id, "outline", "download") + '</div>' + gameTabs + turnBanner(turn, time);
   if (correction) return tools + correctionPage(game);
+  const availableZones = zones.map((_, index) => game.zones[index]?.length > 0);
   return tools + '<section class="panel"><div class="panel-heading"><div><h2>Suivi des élèves</h2><p class="muted">' +
     plural(remaining, "élève en jeu", "élèves en jeu") + " sur " + present.length +
     (absences ? " · " + plural(absences, "absent") : "") + "</p></div>" +
@@ -270,7 +269,7 @@ function gamePage(game, view, now) {
       const player = game.players[index];
       const group = groups.get(player.id);
       return playerRow({ ...player, hidden: isPlayerHidden(player, game, now), blocked: isPlayerBlocked(player, game, now) },
-        { active, avatar: player.avatar || avatars[index], restriction: answerRestriction(player, game, group, now), time });
+        { active, avatar: player.avatar || avatars[index], restriction: answerRestriction(player, game, group, now), time, availableZones });
     }).join("") + "</ul></section>";
 }
 
@@ -299,16 +298,18 @@ function render() {
   scheduleGameClock(game, render, now);
 }
 
-function showDialog(title, body, submitLabel, handler) {
+function showDialog(title, body, submitLabel, handler, actions) {
+  const submit = actions ?? '<button class="btn primary" type="submit">' + submitLabel + "</button>";
   dialog.innerHTML = '<form><div class="dialog-heading"><h2 id="dialog-title">' + title +
     '</h2><button class="icon-button" type="button" aria-label="Fermer" data-close>' + icon("close") + "</button></div>" +
-    '<div class="dialog-body">' + body + '</div><p class="dialog-notice" role="alert" hidden></p><div class="dialog-actions"><button class="btn outline" type="button" data-close>Annuler</button><button class="btn primary" type="submit">' +
-    submitLabel + "</button></div></form>";
+    '<div class="dialog-body">' + body + '</div><p class="dialog-notice" role="alert" hidden></p><div class="dialog-actions"><button class="btn outline" type="button" data-close>Annuler</button>' +
+    submit + "</div></form>";
   for (const close of dialog.querySelectorAll("[data-close]")) close.onclick = () => dialog.close();
   dialog.querySelector("form").onsubmit = async event => {
     event.preventDefault();
+    if (writeInProgress) return;
     try {
-      if (await handler(new FormData(event.currentTarget))) dialog.close();
+      if (await handler(new FormData(event.currentTarget), event.submitter)) dialog.close();
     } catch (error) {
       toast(error.message, true);
     }
@@ -666,49 +667,86 @@ function statusChange(id, status) {
   }, "État de la partie enregistré.");
 }
 
-function updatePlayer(action, playerId) {
+function penalizeOffTurn(playerId) {
   const gameId = route().id;
   return save(next => {
     const game = next.games.find(item => item.id === gameId);
     const player = game?.players.find(item => item.id === playerId);
-    if (!player || game.status !== "active") throw new Error("Reprenez la partie pour modifier cet élève.");
-    if (player.absent) throw new Error("Cet élève est absent.");
-    const now = Date.now();
-    const revealing = action === "conceal" && isPlayerHidden(player, game, now);
-    if (action === "wrong") {
-      if (isPlayerBlocked(player, game, now)) throw new Error("Cet élève est encore bloqué.");
-      player.blockedUntil = now + answerBlockDuration;
-      return;
-    }
-    if (action !== "life-down" && !revealing) {
-      const group = answerTurn(game, now).endsAt ? answerGroups(game.players).get(playerId) : null;
-      if (isPlayerBlocked(player, game, now)) throw new Error("Cet élève est encore bloqué.");
-      if (answerRestriction(player, game, group, now)) throw new Error("Ce n’est pas encore le tour de cet élève.");
-    }
-    if (action === "resurrect") {
-      if (player.health !== 0) throw new Error("Cet élève est déjà en jeu.");
-      player.health = 1;
-      player.hidden = false;
-      delete player.hiddenUntil;
-      return;
-    }
-    if (player.health === 0) throw new Error("Cet élève doit ressusciter pour revenir en jeu.");
-    if (action === "life-down") player.health = Math.max(0, player.health - 1);
-    if (action === "life-up") player.health = Math.min(maxHealth, player.health + 1);
-    if (action === "conceal") {
-      player.hidden = !revealing;
-      if (player.hidden) player.hiddenUntil = now + (game.hideMinutes ?? defaultHideMinutes) * 60_000;
-    }
-    if (player.health === 0) player.hidden = false;
-    if (!player.hidden) delete player.hiddenUntil;
-  }, action === "wrong" ? "Élève bloqué pendant une minute." : "Suivi enregistré.");
+    if (!player || game.status !== "active" || player.absent) throw new Error("Cette action n’est plus disponible.");
+    if (isPlayerBlocked(player, game)) throw new Error("Cet élève est encore bloqué.");
+    player.blockedUntil = Date.now() + answerBlockDuration;
+  }, "Élève bloqué pendant une minute.");
+}
+
+function showAnswerZone(gameId, playerId, zone) {
+  const game = find("games", gameId);
+  const player = game?.players.find(item => item.id === playerId);
+  if (!player || game.status !== "active" || !canUseZone(player, zone)) return;
+  const title = zones[zone].title + " · " + h(player.name);
+  const codes = game.zones[zone] ?? [];
+  const solved = game.solvedQuestions?.[playerId] ?? [];
+  const questions = game.questions.filter(question => codes.includes(question.code))
+    .sort((a, b) => a.code.localeCompare(b.code, "fr", { numeric: true }));
+
+  function commit(code, correct, targetId) {
+    return save(next => recordAnswer(next.games.find(item => item.id === gameId), playerId, zone, code, correct, targetId),
+      correct ? "Bonne réponse enregistrée." : "Élève bloqué pendant une minute.");
+  }
+
+  function showTargets(question) {
+    const current = find("games", gameId);
+    const targets = current?.players.filter(target => canBeAttacked(target, playerId, current)) ?? [];
+    const options = studentOrder(targets.map(target => target.name)).map(index =>
+      '<option value="' + h(targets[index].id) + '">' + h(targets[index].name) + '</option>').join("");
+    const body = options
+      ? '<label>Élève attaqué<select name="target" required><option value="">Choisir…</option>' + options + '</select></label>'
+      : "<p>Aucun autre élève ne peut être attaqué pour le moment.</p>";
+    showDialog(title, body, "Confirmer l’attaque", fields => commit(question.code, true, fields.get("target")), options ? undefined : "");
+    (dialog.querySelector("select") ?? dialog.querySelector("[data-close]")).focus();
+  }
+
+  function showVerdict(question) {
+    const actions = '<button class="btn wrong-answer" type="submit" value="wrong">' + icon("close") + 'Mauvaise réponse</button>' +
+      '<button class="btn correct-answer" type="submit" value="correct">' + icon("check") + 'Bonne réponse</button>';
+    showDialog(title, '<button class="btn quiet answer-back" type="button">← Questions</button>' +
+      '<div class="answer-detail"><strong class="answer-code">' + h(question.code) + '</strong><p>' + h(question.prompt) +
+      '</p><p><strong>Réponse attendue</strong> ' + h(question.answer) + '</p></div>', "", (_, submitter) => {
+        if (submitter?.value === "wrong") return commit(question.code, false);
+        if (submitter?.value !== "correct") return false;
+        if (zone !== 0) return commit(question.code, true);
+        const current = find("games", gameId);
+        const attacker = current?.players.find(item => item.id === playerId);
+        if (!attacker || current.status !== "active" || !canUseZone(attacker, zone)) {
+          throw new Error("Cette action n’est plus disponible pour cet élève.");
+        }
+        const now = Date.now();
+        if (isPlayerBlocked(attacker, current, now)) throw new Error("Cet élève est encore bloqué.");
+        const group = answerGroups(current.players).get(playerId);
+        if (answerRestriction(attacker, current, group, now)) throw new Error("Ce n’est pas encore le tour de cet élève.");
+        showTargets(question);
+        return false;
+      }, actions);
+    dialog.querySelector(".answer-back").onclick = () => showAnswerZone(gameId, playerId, zone);
+    dialog.querySelector(".answer-back").focus();
+  }
+
+  const choices = questions.map(question =>
+    '<button type="submit" class="answer-question" value="' + h(question.code) + '"' +
+    (solved.includes(question.code) ? ' disabled' : '') + '><strong class="answer-code">' + h(question.code) + '</strong><span>' +
+    h(question.answer) + '</span>' + (solved.includes(question.code) ? '<small>' + icon("check") + ' Déjà réussie</small>' : '') + '</button>').join("");
+  showDialog(title, '<p>Choisissez le code donné par l’élève.</p><div class="answer-questions">' + choices + '</div>', "", (_, submitter) => {
+    const question = questions.find(question => question.code === submitter?.value);
+    if (question && !solved.includes(question.code)) showVerdict(question);
+    return false;
+  }, "");
+  (dialog.querySelector(".answer-question:enabled") ?? dialog.querySelector("[data-close]")).focus();
 }
 
 function showRules(game) {
   const minutes = game.hideMinutes ?? defaultHideMinutes;
   const duration = new Intl.NumberFormat("fr-FR").format(minutes) + (minutes > 1 ? " minutes" : " minute");
   const rules = [
-    ["bolt", "Fais perdre un cœur à un autre élève après validation de ta réponse."],
+    ["bolt", "Après validation de ta réponse, fais perdre un cœur à un autre élève encore en jeu qui n’est pas caché."],
     ["hidden", "Reste caché pendant " + duration + " de jeu. Le décompte s’arrête quand la partie est en pause."],
     ["heart", "Récupère un cœur, avec un maximum de trois."],
     ["plus", "Si tu es éliminé, utilise la zone Ressusciter. Le professeur valide ton retour avec un cœur."],
@@ -720,7 +758,7 @@ function showRules(game) {
     '<section class="rules-turns"><h3>Tours de parole</h3><p>' + (game.progressiveStart === false
       ? "Tout le monde peut répondre dès le départ."
       : "La première minute est réservée à la lecture. Une moitié de la classe répond pendant deux minutes, puis l’autre pendant deux minutes. Ensuite, tout le monde peut répondre. La croix rouge indique quand attendre.") + '</p>' +
-    '<p>Une mauvaise réponse te bloque pendant une minute de jeu.</p></section>' +
+    '<p>Une mauvaise réponse te bloque pendant une minute de jeu. Une question réussie ne peut être utilisée qu’une fois par élève.</p></section>' +
     '<div class="rules-grid">' + rules.map(([symbol, text], index) => game.zones[index]?.length ? '<section style="--rule-color:' + zones[index].color +
       '"><h3>' + icon(symbol) + h(zones[index].title) + '</h3><p>' + h(text) + '</p></section>' : "").join("") +
     '</div></div></div>';
@@ -761,7 +799,8 @@ document.addEventListener("click", event => {
   if (action === "rules") showRules(find("games", id));
   if (action.startsWith("status-")) statusChange(id, action.slice(7));
   if (action === "finish") showDialog("Terminer la partie", "<p>L’état final des élèves sera conservé.</p>", "Terminer", () => statusChange(id, "finished"));
-  if (["life-down", "life-up", "conceal", "resurrect", "wrong"].includes(action)) updatePlayer(action, id);
+  if (action === "answer-zone") showAnswerZone(route().id, id, Number(control.dataset.zone));
+  if (action === "wrong") penalizeOffTurn(id);
 });
 
 function showLogin(message, control = "") {
@@ -811,7 +850,8 @@ function scheduleGameClock(game, redraw, now = Date.now()) {
 function fitProjection() {
   const arena = document.querySelector(".projection-arena");
   if (!arena || !projectionData) return;
-  const layout = arenaLayout(arena.clientWidth, arena.clientHeight, projectionData.players.map(player => player.name), projectionId);
+  const names = projectionData.players.filter(player => !player.absent).map(player => player.name);
+  const layout = arenaLayout(arena.clientWidth, arena.clientHeight, names, projectionId);
   arena.style.setProperty("--objective-width", layout.objective.width + "px");
   arena.style.setProperty("--objective-height", layout.objective.height + "px");
   if (!layout.spots.length) return;
@@ -830,17 +870,16 @@ function projectionMarker(label, symbol, css, until, time) {
 }
 
 function projectionPlayer(player, avatar, gameStatus, time) {
-  const concealed = player.hidden && !player.absent;
-  const eliminated = !player.absent && player.health === 0;
-  const stateClass = player.absent ? " absent" : eliminated ? " eliminated" : concealed ? " concealed" : "";
+  const concealed = player.hidden;
+  const eliminated = player.health === 0;
+  const stateClass = eliminated ? " eliminated" : concealed ? " concealed" : "";
   return '<article class="project-player' + stateClass + '" data-tone="' + h(avatar.tone) + '">' +
     '<div class="project-name">' + h(player.name) + '</div><div class="project-avatar">' + avatarIcon(avatar) +
     (concealed ? projectionMarker("Caché", "hidden", "conceal-icon", player.hiddenUntil, time) : "") +
     (player.restriction ? projectionMarker(player.restriction.reason === "waiting" ? "Attend son tour" : "Bloqué",
       "close", "blocked-icon", player.restriction.until, time) : "") +
     (eliminated && gameStatus !== "finished" ? '<span class="resurrection-ribbon">Tente de<br>ressusciter</span>' : '') +
-    (player.absent ? "" : hearts(player)) + '</div>' +
-    (player.absent ? '<span class="projection-absent-label">Absent</span>' : "") + '</article>';
+    hearts(player) + '</div></article>';
 }
 
 function renderProjection({ status, data }, fresh = true) {
@@ -878,7 +917,7 @@ function renderProjection({ status, data }, fresh = true) {
       '<div class="projection-status"><span>' + inPlay + " / " + present.length + " en jeu</span>" +
       badge(data.status) + button("Plein écran", "fullscreen", "", "subtle screen-btn", "full") +
       '</div></header><div class="projection-arena"><aside class="arena-objective"><div><span>Objectif</span><strong>Rester le dernier en jeu</strong></div></aside>' +
-      displayedPlayers.map((player, index) => projectionPlayer(player, player.avatar || avatars[index], data.status, time)).join("") +
+      displayedPlayers.map((player, index) => player.absent ? "" : projectionPlayer(player, player.avatar || avatars[index], data.status, time)).join("") +
       '</div><p class="projection-offline" hidden>Connexion interrompue. Reconnexion en cours…</p></main>';
     fitProjection();
   }
