@@ -150,20 +150,13 @@ function rows(group) {
   }).join("") + "</ul>";
 }
 
-function heroArt() {
-  return '<div class="hero-art" aria-hidden="true"><div class="hero-orbit"></div>' +
-    '<div class="hero-card"><span>♥</span><strong>+</strong></div>' +
-    '<div class="hero-card"><span>◆</span><strong>?</strong></div>' +
-    '<div class="hero-card"><span>✦</span><strong>' + icon("bolt") + '</strong></div></div>';
-}
-
 function dashboard() {
   const cards = [["Classes", "classes", "users", "Gérer les classes", "roster"],
     ["Listes de questions", "banks", "cards", "Gérer les listes", "questions"],
     ["Parties", "games", "play", "Voir les parties", "games"]];
-  return '<section class="hero"><div class="hero-copy"><h1>Battle Royale</h1><p class="hero-tagline">' + subtitle + '</p><p>Préparez vos questions, lancez la partie et suivez votre classe en direct.</p>' +
+  return '<section class="hero dashboard-hero"><div class="hero-copy"><h1>Battle Royale</h1><p class="hero-tagline">' + subtitle + '</p><p>Préparez vos questions, lancez la partie et suivez votre classe en direct.</p>' +
     button("Générer une partie", "edit-games", "", "primary", "plus") +
-    '</div>' + heroArt() + '</section><div class="overview">' + cards.map(([title, group, symbol, label, css]) =>
+    '</div><div class="hero-picture"><img src="./arene-portail.webp" width="840" height="1050" alt=""></div></section><div class="overview">' + cards.map(([title, group, symbol, label, css]) =>
       '<section class="overview-card ' + css + '"><span class="tile-icon">' + icon(symbol) + '</span><div class="metric">' + state[group].length + "</div><h2>" + title + "</h2>" +
       link(label, "#" + group, "subtle") + "</section>").join("") +
     '</div><section class="panel"><div class="panel-heading"><h2>Parties enregistrées</h2>' + (state.games.length ? link("Toutes les parties", "#games", "quiet") : "") +
@@ -563,7 +556,7 @@ document.addEventListener("click", event => {
 function showLogin(message, control = "") {
   app.innerHTML = '<main class="shell welcome"><section class="hero welcome-hero"><div class="hero-copy"><h1>Battle Royale</h1>' +
     '<p class="hero-tagline">' + subtitle + '</p><p>' + h(message) + '</p>' + control +
-    '</div>' + heroArt() + '</section></main>';
+    '</div><div class="hero-picture"><img src="./arene-trophee.webp" width="1440" height="810" alt=""></div></section></main>';
 }
 
 function signIn() {

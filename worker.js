@@ -87,6 +87,10 @@ export default {
     }
     const route = pathname === "/projection" ? "/" : pathname;
     if (!Object.hasOwn(assets, route)) return new Response("Page introuvable", { status: 404, headers });
+    if (route.endsWith(".webp")) {
+      const bytes = Uint8Array.from(atob(assets[route]), character => character.charCodeAt(0));
+      return new Response(bytes, { headers: { ...headers, "Content-Type": "image/webp" } });
+    }
     const types = { "/": "text/html", css: "text/css", js: "text/javascript", svg: "image/svg+xml" };
     return new Response(assets[route], { headers: {
       ...headers,

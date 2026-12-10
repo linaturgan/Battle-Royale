@@ -53,15 +53,9 @@ nav a[aria-current] .icon { color: var(--accent); }
 .hero-copy { z-index: 1; padding: 36px clamp(23px, 4vw, 51px); }
 .hero h1 { font-size: clamp(2.7rem, 6vw, 4.65rem); line-height: .96; letter-spacing: -.075em; font-weight: 850; }
 .hero p { max-width: 400px; margin: 20px 0 23px; color: #d3ddf0; font-size: 1.08rem; }
-.hero-art { position: relative; display: grid; place-items: center; min-height: 220px; width: 100%; }
-.hero-orbit { position: absolute; width: min(96%, 340px); aspect-ratio: 1; border-radius: 50%; border: 1px solid #fdb07936; box-shadow: inset 0 0 0 29px #ffc2920a, inset 0 0 0 30px #ffc29228, inset 0 0 0 64px #ffc2920a; }
-.hero-card { position: absolute; display: grid; place-items: center; width: clamp(76px, 10.1vw, 128px); aspect-ratio: .71; border-radius: 16px; transform-origin: center 70%; box-shadow: 0 13px 36px #100f286b; border: 2px solid currentColor; font-weight: 850; }
-.hero-card span { position: absolute; top: 8px; left: 12px; font-size: 1.1rem; }
-.hero-card strong { display: grid; place-items: center; width: 62%; aspect-ratio: 1; border: 1px solid currentColor; border-radius: 50%; font-size: clamp(27px, 5vw, 53px); line-height: 1; }
-.hero-card strong .icon { width: 56%; height: 56%; fill: currentColor; stroke-width: 1; }
-.hero-card:nth-child(2) { transform: translateX(-61%) rotate(-18deg); background: #294858; color: #a7efdf; }
-.hero-card:nth-child(3) { transform: translateX(61%) rotate(18deg); background: #41416b; color: #d8ccff; }
-.hero-card:nth-child(4) { transform: translateY(-7%) rotate(-4deg); background: #ffb571; color: #46261c; }
+.hero-picture { display: grid; min-width: 0; place-items: center; padding: 18px 22px 18px 0; }
+.hero-picture img { display: block; width: 100%; height: auto; border-radius: 12px; box-shadow: 0 12px 32px #14142877; }
+.dashboard-hero .hero-picture img { width: min(100%, 256px); }
 .overview { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-block: 20px 28px; }
 .overview-card, .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 15px; }
 .overview-card { padding: clamp(15px, 2.5vw, 25px); }
@@ -128,7 +122,7 @@ input[type=file]::file-selector-button { color: var(--text); padding: 5px 8px; b
 .login p { margin-top: 12px; color: var(--muted); }
 .login .btn { margin-top: 21px; }
 .welcome { max-width: 1080px; padding-block: clamp(24px, 11vh, 120px) 40px; }
-.welcome-hero { min-height: 360px; }
+.welcome-hero { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); min-height: 360px; }
 .projection { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: clamp(8px, 1.6vw, 20px); padding: clamp(8px, 1.8vw, 30px); background: radial-gradient(ellipse at 15% 0, #263550, #111827 56%); }
 .projection-heading, .projection-title, .projection-status { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .projection-heading { justify-content: space-between; }
@@ -155,14 +149,13 @@ input[type=file]::file-selector-button { color: var(--text); padding: 5px 8px; b
   nav { order: 3; width: 100%; justify-content: space-between; overflow-x: auto; padding-bottom: 8px; }
   nav a { font-size: .83rem; }
   .hero { display: block; min-height: 0; }
-  .hero-copy { position: relative; }
-  .hero-art { position: absolute; right: 0; top: 0; width: 40%; height: 100%; min-height: 0; opacity: .24; pointer-events: none; }
+  .hero-copy { padding: 28px 20px 18px; }
+  .hero-picture { padding: 0 14px 14px; }
+  .dashboard-hero .hero-picture img { width: min(100%, 200px); }
   .hero p { max-width: 300px; }
-  .welcome-hero { display: flex; flex-direction: column; min-height: 0; text-align: center; }
-  .welcome-hero .hero-copy { padding: 32px 18px 4px; }
+  .welcome-hero { text-align: center; }
+  .welcome-hero .hero-copy { padding: 30px 18px 22px; }
   .welcome-hero .hero-copy p { margin-inline: auto; }
-  .welcome-hero .hero-art { position: relative; width: 100%; height: 184px; opacity: 1; }
-  .welcome-hero .hero-orbit { width: min(80%, 250px); }
   .overview { gap: 7px; }
   .overview-card { padding: 10px; }
   .overview-card .btn { font-size: .78rem; padding: 5px; width: 100%; }
