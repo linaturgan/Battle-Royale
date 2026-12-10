@@ -81,8 +81,8 @@ export async function connectFirebase(config) {
           callback({ status: 404 });
           return;
         }
-        const { name: title, status, players, clockStoppedAt } = JSON.parse(snapshot.data().payload);
-        callback({ status: 200, data: { title, status, players, clockStoppedAt } });
+        const { name: title, status, players, clockStoppedAt, playStartedAt } = JSON.parse(snapshot.data().payload);
+        callback({ status: 200, data: { title, status, players, clockStoppedAt, playStartedAt } });
       }, onError);
     },
     async request(path, options) {

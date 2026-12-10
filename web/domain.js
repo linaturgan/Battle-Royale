@@ -8,6 +8,7 @@ export const zones = [
 export const defaultQuestionCounts = [15, 6, 10];
 export const resurrectionQuestionCount = 3;
 export const defaultHideMinutes = 3;
+export const answerBlockDuration = 60_000;
 export const statuses = { ready: "À démarrer", active: "En cours", paused: "En pause", finished: "Terminée" };
 export const maxHealth = 3;
 export const questionTextLimit = 2500;
@@ -82,9 +83,40 @@ export function questionSections(game) {
   })).filter(section => section.questions.length);
 }
 
+export function gameTime(game, now = Date.now()) {
+  return game.clockStoppedAt || now;
+}
+
 export function isPlayerHidden(player, game, now = Date.now()) {
-  const gameTime = game.clockStoppedAt || now;
-  return Boolean(!player.absent && player.health > 0 && player.hidden && (!player.hiddenUntil || player.hiddenUntil > gameTime));
+  return Boolean(!player.absent && player.health > 0 && player.hidden && (!player.hiddenUntil || player.hiddenUntil > gameTime(game, now)));
+}
+
+export function isPlayerBlocked(player, game, now = Date.now()) {
+  return Boolean(!player.absent && player.blockedUntil > gameTime(game, now));
+}
+
+export function answerTurn(game, now = Date.now()) {
+  if (game.status === "ready") return { key: "ready", label: "Tours de parole au démarrage" };
+  if (game.status === "finished") return { key: "finished", label: "Partie terminée" };
+  if (game.playStartedAt) {
+    const elapsed = gameTime(game, now) - game.playStartedAt;
+    if (elapsed < 60_000) return { key: "reading", label: "Lecture · Personne ne répond", endsAt: game.playStartedAt + 60_000 };
+    if (elapsed < 180_000) return { key: "A", group: "A", label: "Groupe A · À vous de répondre", endsAt: game.playStartedAt + 180_000 };
+    if (elapsed < 300_000) return { key: "B", group: "B", label: "Groupe B · À vous de répondre", endsAt: game.playStartedAt + 300_000 };
+  }
+  return { key: "all", label: "Tout le monde peut répondre" };
+}
+
+export function answerGroups(players) {
+  const present = players.filter(player => !player.absent);
+  const midpoint = Math.ceil(present.length / 2);
+  return new Map(studentOrder(present.map(player => player.name)).map((index, rank) =>
+    [present[index].id, rank < midpoint ? "A" : "B"]));
+}
+
+export function canAnswer(player, game, turn, group, now = Date.now()) {
+  return game.status === "active" && !player.absent && !isPlayerBlocked(player, game, now) &&
+    (turn.key === "all" || Boolean(turn.group && turn.group === group));
 }
 
 function parseRows(text, separator) {

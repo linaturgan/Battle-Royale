@@ -24,7 +24,8 @@ async function api(request, env, pathname) {
     const { state } = await current(env.DB, owner);
     const game = state.games.find(game => game.id === projection[1]);
     return game
-      ? json({ title: game.name, status: game.status, players: game.players, clockStoppedAt: game.clockStoppedAt })
+      ? json({ title: game.name, status: game.status, players: game.players,
+        clockStoppedAt: game.clockStoppedAt, playStartedAt: game.playStartedAt })
       : json({ message: "Cette partie est introuvable." }, 404);
   }
 
