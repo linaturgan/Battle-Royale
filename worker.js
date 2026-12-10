@@ -84,14 +84,15 @@ export default {
     }
     const route = pathname === "/projection" ? "/" : pathname;
     if (!Object.hasOwn(assets, route)) return new Response("Page introuvable", { status: 404, headers });
-    if (route.endsWith(".webp")) {
+    const extension = route.split(".").at(-1);
+    if (extension === "webp" || extension === "png") {
       const bytes = Uint8Array.from(atob(assets[route]), character => character.charCodeAt(0));
-      return new Response(bytes, { headers: { ...headers, "Content-Type": "image/webp" } });
+      return new Response(bytes, { headers: { ...headers, "Content-Type": "image/" + extension } });
     }
-    const types = { "/": "text/html", css: "text/css", js: "text/javascript", svg: "image/svg+xml" };
+    const types = { "/": "text/html", css: "text/css", js: "text/javascript", svg: "image/svg+xml", webmanifest: "application/manifest+json" };
     return new Response(assets[route], { headers: {
       ...headers,
-      "Content-Type": (types[route] || types[route.split(".").at(-1)]) + "; charset=utf-8",
+      "Content-Type": types[extension] + "; charset=utf-8",
       "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
     } });
   },
