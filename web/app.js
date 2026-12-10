@@ -1,6 +1,6 @@
 import {
   assignZones, detectChapterNumber, gradeCode, importNames, importQuestions, levels, maxHealth,
-  numberQuestions, questionTextLimit, statuses,
+  numberQuestions, playerAvatars, questionTextLimit, statuses,
 } from "./domain.js";
 import { downloadPdf } from "./pdf.js";
 
@@ -176,12 +176,17 @@ function hearts(player) {
     Array.from({ length: maxHealth }, (_, i) => '<span class="' + (i < player.health ? "heart-on" : "") + '">' + icon("heart") + "</span>").join("") + "</span>";
 }
 
-function playerRow(player, active) {
+function avatarIcon(avatar) {
+  return '<span class="avatar-icon" data-tone="' + h(avatar.tone) + '" aria-hidden="true">' + h(avatar.emoji) + "</span>";
+}
+
+function playerRow(player, active, avatar) {
   const status = player.absent ? '<span class="badge">Absent</span>' :
     player.health === 0 ? '<span class="badge">Éliminé</span>' :
     player.hidden ? '<span class="badge hidden-label">' + icon("hidden") + "Caché</span>" : "";
   const style = player.absent ? "absent" : player.health === 0 ? "eliminated" : "";
-  const detail = '<div class="row-text ' + style + '"><div class="row-name">' + h(player.name) + status + '</div></div>';
+  const detail = '<div class="row-text player-identity ' + style + '">' + avatarIcon(avatar) +
+    '<div class="row-name">' + h(player.name) + status + '</div></div>';
   if (player.absent) return "<li>" + detail + "</li>";
   return "<li>" + detail + '<div class="row-actions player-actions">' + hearts(player) +
     '<button class="btn control" type="button" data-action="life-down" data-id="' + player.id + '" aria-label="Retirer un point à ' + h(player.name) + '"' +
@@ -200,6 +205,7 @@ function gamePage(game) {
   const present = game.players.filter(player => !player.absent);
   const remaining = present.filter(player => player.health > 0).length;
   const absences = game.players.length - present.length;
+  const avatars = playerAvatars(game.players.length, game.id);
   return '<div class="back">' + link("Toutes les parties", "#games", "quiet") + '</div><div class="page-heading"><div>' +
     heading(h(game.name), h(game.className) + " · " + h(game.bankName)) + '</div>' + badge(game.status) + '</div><div class="game-tools">' + statusButton +
     '<a class="btn outline" href="./?game=' + game.id + '" target="_blank" rel="noopener">' + icon("monitor") + "Afficher au tableau</a>" +
@@ -209,7 +215,7 @@ function gamePage(game) {
     (absences ? " · " + plural(absences, "absent") : "") + "</p></div>" +
     (active || game.status === "paused" ? button("Terminer la partie", "finish", game.id, "quiet danger") : "") +
     "</div>" + (!active && !completed ? '<p class="play-hint">' + (game.status === "paused" ? "Reprenez la partie pour modifier les points de vie." : "Démarrez la partie pour activer les commandes.") + "</p>" : "") +
-    '<ul class="rows player-rows">' + game.players.map(player => playerRow(player, active)).join("") + "</ul></section>";
+    '<ul class="rows player-rows">' + game.players.map((player, index) => playerRow(player, active, player.avatar || avatars[index])).join("") + "</ul></section>";
 }
 
 function listPage(group) {
@@ -481,11 +487,13 @@ function editGame(id) {
       const bankNames = keepBanks ? (existing.bankNames || [existing.bankName]) : banks.map(bankLabel);
       const absent = new Set(fields.getAll("absent"));
       const players = keepClass ? existing.players : klass.names.map(name => ({ id: uuid(), name, health: maxHealth, hidden: false }));
+      const gameId = existing?.id || uuid();
+      const avatars = playerAvatars(players.length, gameId);
       const game = {
-        ...(existing || { id: uuid(), status: "ready" }), name, classId,
+        ...(existing || { id: gameId, status: "ready" }), name, classId,
         bankIds: keepBanks ? gameBankIds(existing) : bankIds, bankNames, bankName: bankNames.join(" / "),
         className: keepClass ? existing.className : klass.name,
-        players: players.map((player, index) => ({ ...player, absent: absent.has(String(index)) })),
+        players: players.map((player, index) => ({ ...player, absent: absent.has(String(index)), avatar: player.avatar || avatars[index] })),
         questions,
         zones: keepBanks ? existing.zones : assignZones(questions),
       };
@@ -592,14 +600,24 @@ function fitProjection() {
   let best = { columns: 1, rows: count, size: 0 };
   for (let columns = 1; columns <= count; columns++) {
     const rows = Math.ceil(count / columns);
-    const cellWidth = (width - gap * (columns - 1)) / columns;
-    const cellHeight = (height - gap * (rows - 1)) / rows;
-    const size = Math.min(42, (cellWidth - 14) / Math.max(4, longestName * 0.30), (cellHeight - 8) / 3.65);
+    const cellWidth = Math.min(248, (width - gap * (columns - 1)) / columns);
+    const cellHeight = Math.min(224, (height - gap * (rows - 1)) / rows);
+    const size = Math.min((cellWidth - 12) / Math.max(4, longestName * .37), (cellHeight - 6) / 7.05);
     if (size > best.size) best = { columns, rows, size };
   }
   grid.style.setProperty("--columns", best.columns);
   grid.style.setProperty("--rows", best.rows);
   grid.style.setProperty("--player-font", Math.max(1, best.size) + "px");
+}
+
+function projectionPlayer(player, avatar) {
+  const concealed = player.hidden && !player.absent;
+  const stateClass = player.absent ? " absent" : player.health === 0 ? " eliminated" : concealed ? " concealed" : "";
+  const status = player.absent ? '<span class="projection-absent-label">Absent</span>' : hearts(player);
+  return '<article class="project-player' + stateClass + '" data-tone="' + h(avatar.tone) + '">' +
+    '<div class="project-avatar">' + avatarIcon(avatar) +
+    (concealed ? '<span role="img" aria-label="Caché" class="conceal-icon">' + icon("hidden") + '</span>' : '') +
+    '</div><div class="project-name">' + h(player.name) + '</div>' + status + '</article>';
 }
 
 function renderProjection({ status, data }) {
@@ -623,14 +641,12 @@ function renderProjection({ status, data }) {
     document.title = data.title + " · Projection";
     const present = data.players.filter(player => !player.absent);
     const inPlay = present.filter(player => player.health > 0).length;
+    const avatars = playerAvatars(data.players.length, projectionId);
     app.innerHTML = '<main class="projection"><header class="projection-heading"><div class="projection-title"><span class="brand-mark">' + icon("bolt") +
       '</span><h1>' + h(data.title) + '</h1></div><div class="projection-status"><span>' + inPlay + " / " + present.length + " en jeu</span>" +
       badge(data.status) + button("Plein écran", "fullscreen", "", "subtle screen-btn", "full") + '</div></header><div class="projection-grid">' +
-      data.players.map(player => '<article class="project-player' + (player.absent ? " absent" : player.health === 0 ? " eliminated" : "") +
-        (player.hidden && !player.absent ? " concealed" : "") + '"><div class="project-name">' + h(player.name) +
-        (player.hidden && !player.absent ? '<span role="img" aria-label="Caché" class="conceal-icon">' + icon("hidden") + "</span>" : "") +
-        "</div>" + (player.absent ? '<span class="projection-absent-label">Absent</span>' : hearts(player)) +
-        "</article>").join("") + '</div><p class="projection-offline" hidden>Connexion interrompue. Reconnexion en cours…</p></main>';
+      data.players.map((player, index) => projectionPlayer(player, player.avatar || avatars[index])).join("") +
+      '</div><p class="projection-offline" hidden>Connexion interrompue. Reconnexion en cours…</p></main>';
     fitProjection();
   }
   app.querySelector(".projection-offline").hidden = true;

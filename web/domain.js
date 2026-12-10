@@ -8,13 +8,37 @@ export const statuses = { ready: "À démarrer", active: "En cours", paused: "En
 export const maxHealth = 3;
 export const questionTextLimit = 2500;
 
-function shuffle(values) {
+const avatarPalette = {
+  gold: ["⚡", "🏆", "⭐", "🌻", "👑", "🥇", "🔔", "☀️", "🌙", "✨"],
+  orange: ["🔥", "🎯", "🧡", "🔶", "🏀", "🪁", "🦊", "🪙", "📙", "🍊"],
+  violet: ["💜", "🟣", "🔮", "🪄", "🌌", "🦄", "👾", "🧞", "🎆", "☂️"],
+  teal: ["💎", "🧩", "🎮", "🧪", "🌊", "🐬", "🐉", "💠", "🍀", "🌍"],
+  blue: ["📐", "📏", "🧮", "📘", "🧠", "🧲", "🎲", "⏳", "🧭", "🔢"],
+};
+const avatars = Object.entries(avatarPalette).flatMap(([tone, icons]) => icons.map(emoji => ({ emoji, tone })));
+
+function shuffle(values, random = Math.random) {
   const result = [...values];
   for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(random() * (i + 1));
     [result[i], result[j]] = [result[j], result[i]];
   }
   return result;
+}
+
+export function playerAvatars(count, gameId) {
+  // The random game ID seeds the same draw on the teacher's device and the projector.
+  let seed = 2166136261;
+  for (const character of gameId) seed = Math.imul(seed ^ character.charCodeAt(0), 16777619);
+  if (!seed) seed = 1;
+  function random() {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return (seed >>> 0) / 4294967296;
+  }
+  const draw = shuffle(avatars, random);
+  return Array.from({ length: count }, (_, index) => draw[index % draw.length]);
 }
 
 export function assignZones(questions) {
@@ -27,7 +51,7 @@ export function assignZones(questions) {
       cursor++;
     }
   }
-  return groups.map(shuffle);
+  return groups.map(group => shuffle(group));
 }
 
 function parseRows(text, separator) {
