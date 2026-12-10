@@ -377,6 +377,24 @@ function updateQuestionFields() {
   dialog.querySelector("#question-fields").innerHTML = questionDraft.map(questionFields).join("");
 }
 
+function bindCodePreview() {
+  const grade = dialog.querySelector('[name="grade"]');
+  const code = dialog.querySelector('[name="levelCode"]');
+  const chapter = dialog.querySelector('[name="chapterNumber"]');
+  const preview = dialog.querySelector("#level-code-preview");
+  function update() {
+    const suggested = gradeCode(grade.value);
+    code.placeholder = suggested || "Ex. 5";
+    const prefix = code.value.trim().toUpperCase() || suggested;
+    const chapterNumber = Number(chapter.value);
+    const valid = code.validity.valid && prefix && Number.isSafeInteger(chapterNumber) && chapterNumber > 0;
+    preview.textContent = valid ? "Exemple de code généré : " + prefix + "C" + chapterNumber + "001." :
+      "Le code du niveau est proposé automatiquement. Tu peux le personnaliser.";
+  }
+  for (const field of [grade, code, chapter]) field.addEventListener("input", update);
+  update();
+}
+
 function editBank(id) {
   const item = find("banks", id);
   questionDraft = item ? item.questions.map(question => ({ ...question, draftId: uuid() })) : [newQuestion()];
@@ -384,11 +402,14 @@ function editBank(id) {
   const chapterNumber = item?.chapterNumber || detectChapterNumber(item?.chapter);
   showDialog(item ? "Modifier la liste" : "Créer une liste", inputName(item?.name) +
     '<div class="bank-metadata"><label>Niveau de classe<input name="grade" maxlength="60" required list="bank-grades" value="' +
-    h(item?.grade) + '" placeholder="Ex. Seconde"></label><label>Chapitre<input name="chapter" maxlength="100" required list="bank-chapters" value="' +
+    h(item?.grade) + '" placeholder="Ex. Seconde"></label>' +
+    '<label>Code<input name="levelCode" maxlength="60" pattern="[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*" title="Lettres, chiffres et traits d’union" ' +
+    'autocapitalize="characters" aria-describedby="level-code-preview" value="' + h(item?.levelCode) + '"></label>' +
+    '<label>Chapitre<input name="chapter" maxlength="100" required list="bank-chapters" value="' +
     h(item?.chapter) + '" placeholder="Ex. Fonctions affines"></label>' +
     '<label>N° du chapitre<input name="chapterNumber" inputmode="numeric" pattern="[0-9]+" required value="' +
     h(chapterNumber) + '" placeholder="Ex. 1"></label></div>' +
-    '<p class="field-help">Les codes sont attribués à l’enregistrement. Exemple : 5C1001 pour la 5e, chapitre 1, question 001.</p>' +
+    '<p class="field-help" id="level-code-preview"></p>' +
     '<datalist id="bank-grades">' + [...new Set(state.banks.map(bank => bank.grade).filter(Boolean))].map(grade => '<option value="' + h(grade) + '"></option>').join("") + '</datalist>' +
     '<datalist id="bank-chapters">' + [...new Set(state.banks.map(bank => bank.chapter).filter(Boolean))].map(chapter => '<option value="' + h(chapter) + '"></option>').join("") + '</datalist>' +
     '<label>Importer des questions (CSV)<input type="file" id="question-csv" accept=".csv,text/csv,text/tab-separated-values" aria-describedby="question-csv-help"></label>' +
@@ -399,9 +420,13 @@ function editBank(id) {
     const grade = String(fields.get("grade") || "").trim();
     const chapter = String(fields.get("chapter") || "").trim();
     const chapterNumber = Number(fields.get("chapterNumber"));
-    const prefix = gradeCode(grade);
+    const levelCode = String(fields.get("levelCode") || "").trim().toUpperCase();
+    const prefix = levelCode || gradeCode(grade);
     const questions = readQuestions().map(question => ({ ...question, prompt: question.prompt.trim(), answer: question.answer.trim() }));
-    if (!prefix || !chapter) throw new Error("Indiquez le niveau de classe et le chapitre.");
+    if (!grade || !chapter || !prefix) throw new Error("Indiquez le niveau de classe et le chapitre.");
+    if (levelCode && !/^[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(levelCode)) {
+      throw new Error("Le code du niveau peut contenir des lettres, des chiffres et des traits d’union.");
+    }
     if (!Number.isSafeInteger(chapterNumber) || chapterNumber < 1) throw new Error("Indiquez un numéro de chapitre supérieur à zéro.");
     if (!name || !questions.length || questions.some(question => !question.prompt || !question.answer)) {
       throw new Error("Indiquez un nom, puis complétez chaque question et sa réponse.");
@@ -410,9 +435,10 @@ function editBank(id) {
       ensureUnchanged(next, "banks", item);
       const numbered = numberQuestions(questions, prefix + "C" + chapterNumber, item?.questions || [],
         next.banks.filter(bank => bank.id !== id), next.games);
-      replace(next, "banks", { id: id || uuid(), name, grade, chapter, chapterNumber, questions: numbered });
+      replace(next, "banks", { id: id || uuid(), name, grade, levelCode, chapter, chapterNumber, questions: numbered });
     }, "Liste enregistrée.");
   });
+  bindCodePreview();
   updateQuestionFields();
   bindCsvImport(dialog.querySelector("#question-csv"), text => {
     const questions = importQuestions(text);
