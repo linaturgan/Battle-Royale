@@ -1,0 +1,30 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function teacher(uid) {
+      return request.auth != null && request.auth.uid == uid
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == "google.com";
+    }
+
+    match /teachers/{uid} {
+      allow read: if teacher(uid);
+      allow create, update: if teacher(uid)
+        && request.resource.data.keys().hasOnly(["revision"])
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1;
+
+      match /{group}/{record} {
+        function knownGroup() {
+          return group in ["classes", "banks", "games"];
+        }
+        allow read, delete: if teacher(uid) && knownGroup();
+        allow create, update: if teacher(uid) && knownGroup()
+          && request.resource.data.keys().hasOnly(["created", "payload"])
+          && request.resource.data.created is int
+          && request.resource.data.payload is string
+          && request.resource.data.payload.size() <= 900000;
+      }
+    }
+  }
+}

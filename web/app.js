@@ -24,6 +24,12 @@ const plural = (number, noun, multiple = noun + "s") => number + " " + (number =
 const heading = (title, description) => '<header class="section-title"><h1>' + title + '</h1><p>' + description + '</p></header>';
 const badge = status => '<span class="badge ' + status + '">' + statuses[status] + "</span>";
 const uuid = () => crypto.randomUUID();
+const subtitle = "Les maths, c’est la vie !";
+const bankMetadata = bank => [bank.grade, bank.chapter].filter(Boolean).join(" · ");
+const bankLabel = bank => [bank.name, bankMetadata(bank)].filter(Boolean).join(" — ");
+const gameBankIds = game => game?.bankIds || (game?.bankId ? [game.bankId] : []);
+const projectionId = new URLSearchParams(location.search).get("game");
+const isProjection = location.pathname.endsWith("/projection") || Boolean(projectionId);
 
 const tabs = [
   ["home", "Vue d’ensemble", "bolt"], ["classes", "Classes", "users"],
@@ -36,6 +42,9 @@ let email = "";
 let writeInProgress = false;
 let noticeTimer;
 let questionDraft = [];
+let firebase;
+let activeSession = 0;
+let unsubscribe = () => {};
 
 function toast(message, error = false) {
   const dialogNotice = dialog.querySelector(".dialog-notice");
@@ -52,6 +61,7 @@ function toast(message, error = false) {
 }
 
 async function request(path, options) {
+  if (firebase) return firebase.request(path, options);
   const response = await fetch(path, options);
   return { status: response.status, data: await response.json() };
 }
@@ -73,6 +83,7 @@ async function save(change, success) {
   writeInProgress = true;
   app.setAttribute("aria-busy", "true");
   const focus = document.activeElement?.dataset;
+  const session = activeSession;
   const submit = dialog.querySelector('button[type="submit"]');
   if (submit) submit.disabled = true;
   try {
@@ -83,6 +94,7 @@ async function save(change, success) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ revision, state: next }),
     });
+    if (session !== activeSession) return false;
     if (result.status === 409) {
       ({ revision, state } = result.data);
       render();
@@ -103,6 +115,7 @@ async function save(change, success) {
   } finally {
     writeInProgress = false;
     app.removeAttribute("aria-busy");
+    if (firebase && !isProjection) refreshWorkspace();
     if (submit) submit.disabled = false;
   }
 }
@@ -120,7 +133,7 @@ function rows(group) {
     const content = {
       classes: ["users", "Aucune classe enregistrée", "Importez un CSV ou saisissez les noms un par un.", "Créer une classe"],
       banks: ["cards", "Aucune liste enregistrée", "Ajoutez vos questions et leurs réponses, puis choisissez leur difficulté.", "Créer une liste"],
-      games: ["play", "Aucune partie enregistrée", "Choisissez une classe et une liste de questions pour générer une partie.", "Générer une partie"],
+      games: ["play", "Aucune partie enregistrée", "Choisissez une classe et une ou plusieurs listes de questions.", "Générer une partie"],
     }[group];
     return '<div class="empty"><span class="tile-icon">' + icon(content[0]) + "</span><h2>" + content[1] + "</h2><p>" + content[2] + "</p>" +
       button(content[3], "edit-" + group, "", "subtle", "plus") + "</div>";
@@ -128,7 +141,7 @@ function rows(group) {
   return '<ul class="rows">' + collection.map(item => {
     const isGame = group === "games";
     const detail = group === "classes" ? plural(item.names.length, "élève") :
-      group === "banks" ? plural(item.questions.length, "question") :
+      group === "banks" ? [h(bankMetadata(item)), plural(item.questions.length, "question")].filter(Boolean).join(" · ") :
       h(item.className) + " · " + h(item.bankName) + " · " + plural(item.players.length, "élève");
     return '<li><div class="row-text"><div class="row-name">' + h(item.name) + (isGame ? badge(item.status) : "") + '</div><div class="muted">' + detail + '</div></div><div class="row-actions">' +
       (isGame ? link(item.status === "paused" || item.status === "active" ? "Reprendre la partie" : "Ouvrir", "#games/" + item.id, "subtle") : "") +
@@ -141,7 +154,7 @@ function dashboard() {
   const cards = [["Classes", "classes", "users", "Gérer les classes", "roster"],
     ["Listes de questions", "banks", "cards", "Gérer les listes", "questions"],
     ["Parties", "games", "play", "Voir les parties", "games"]];
-  return '<section class="hero"><div class="hero-copy"><h1>Battle Royale</h1><p>Préparez vos questions, lancez la partie et suivez votre classe en direct.</p>' +
+  return '<section class="hero"><div class="hero-copy"><h1>Battle Royale</h1><p class="hero-tagline">' + subtitle + '</p><p>Préparez vos questions, lancez la partie et suivez votre classe en direct.</p>' +
     button("Générer une partie", "edit-games", "", "primary", "plus") +
     '</div><div class="hero-art" aria-hidden="true"><div class="hero-orbit"></div><div class="hero-card"><span>♥</span><strong>+</strong></div><div class="hero-card"><span>◆</span><strong>?</strong></div><div class="hero-card"><span>✦</span><strong>' +
     icon("bolt") + '</strong></div></div></section><div class="overview">' + cards.map(([title, group, symbol, label, css]) =>
@@ -163,7 +176,7 @@ function gamePage(game) {
   const remaining = game.players.filter(player => player.health > 0).length;
   return '<div class="back">' + link("Toutes les parties", "#games", "quiet") + '</div><div class="page-heading"><div>' +
     heading(h(game.name), h(game.className) + " · " + h(game.bankName)) + '</div>' + badge(game.status) + '</div><div class="game-tools">' + statusButton +
-    '<a class="btn outline" href="/projection?game=' + game.id + '" target="_blank" rel="noopener">' + icon("monitor") + "Afficher au tableau</a>" +
+    '<a class="btn outline" href="./?game=' + game.id + '" target="_blank" rel="noopener">' + icon("monitor") + "Afficher au tableau</a>" +
     button("Fiche élèves (PDF)", "pdf", game.id, "outline", "download") + button("Corrigé prof (PDF)", "answers", game.id, "outline", "download") +
     '</div><section class="panel"><div class="panel-heading"><div><h2>Suivi des élèves</h2><p class="muted">' +
     plural(remaining, "élève en jeu", "élèves en jeu") + " sur " + game.players.length + "</p></div>" +
@@ -184,7 +197,7 @@ function gamePage(game) {
 function listPage(group) {
   const details = {
     classes: ["Classes", "Gérez les élèves qui participent à vos parties.", "Créer une classe"],
-    banks: ["Listes de questions", "Préparez vos questions, réponses et niveaux de difficulté.", "Créer une liste"],
+    banks: ["Listes de questions", "Organisez vos listes par niveau de classe et par chapitre.", "Créer une liste"],
     games: ["Parties", "Générez une partie ou reprenez une session enregistrée.", "Générer une partie"],
   }[group];
   return '<div class="page-heading">' + heading(details[0], details[1]) + button(details[2], "edit-" + group, "", "primary", "plus") +
@@ -198,7 +211,9 @@ function render() {
   app.innerHTML = '<header class="topbar"><div class="top-inner"><a class="brand" href="#home"><span class="brand-mark">' + icon("bolt") +
     '</span><span>Battle Royale<small>Espace professeur</small></span></a><nav aria-label="Navigation principale">' +
     tabs.map(([code, label, symbol]) => '<a href="#' + code + '"' + (tab === code ? ' aria-current="page"' : "") + ">" + icon(symbol) + "<span>" + label + "</span></a>").join("") +
-    '</nav><div class="account"><span title="' + h(email) + '">' + h(email) + '</span><a href="/signout-with-chatgpt?return_to=/" target="_top">Déconnexion</a></div></div></header>' +
+    '</nav><div class="account"><span title="' + h(email) + '">' + h(email) + "</span>" +
+    (firebase ? '<button class="account-signout" type="button" data-action="signout">Déconnexion</button>' :
+      '<a href="/signout-with-chatgpt?return_to=/" target="_top">Déconnexion</a>') + "</div></div></header>" +
     '<main class="shell">' + content + "</main>";
 }
 
@@ -300,15 +315,23 @@ function editBank(id) {
   const item = find("banks", id);
   questionDraft = item ? structuredClone(item.questions) : [newQuestion()];
   showDialog(item ? "Modifier la liste" : "Créer une liste", inputName(item?.name) +
+    '<div class="bank-metadata"><label>Niveau de classe<input name="grade" maxlength="60" required list="bank-grades" value="' +
+    h(item?.grade) + '" placeholder="Ex. Seconde"></label><label>Chapitre<input name="chapter" maxlength="100" required list="bank-chapters" value="' +
+    h(item?.chapter) + '" placeholder="Ex. Fonctions affines"></label></div>' +
+    '<datalist id="bank-grades">' + [...new Set(state.banks.map(bank => bank.grade).filter(Boolean))].map(grade => '<option value="' + h(grade) + '"></option>').join("") + '</datalist>' +
+    '<datalist id="bank-chapters">' + [...new Set(state.banks.map(bank => bank.chapter).filter(Boolean))].map(chapter => '<option value="' + h(chapter) + '"></option>').join("") + '</datalist>' +
     '<div id="question-fields"></div>' + button("Ajouter une question", "add-question", "", "subtle", "plus"), "Enregistrer", fields => {
     const name = String(fields.get("name")).trim();
+    const grade = String(fields.get("grade") || "").trim();
+    const chapter = String(fields.get("chapter") || "").trim();
     const questions = readQuestions().map(question => ({ ...question, prompt: question.prompt.trim(), answer: question.answer.trim() }));
+    if (!grade || !chapter) throw new Error("Indiquez le niveau de classe et le chapitre.");
     if (!name || !questions.length || questions.some(question => !question.prompt || !question.answer)) {
       throw new Error("Indiquez un nom, puis complétez chaque question et sa réponse.");
     }
     return save(next => {
       ensureUnchanged(next, "banks", item);
-      replace(next, "banks", { id: id || uuid(), name, questions });
+      replace(next, "banks", { id: id || uuid(), name, grade, chapter, questions });
     }, "Liste enregistrée.");
   });
   updateQuestionFields();
@@ -320,21 +343,40 @@ function selectItems(label, field, items, selected) {
     "</select></label>";
 }
 
+function bankChoices(item) {
+  const selectedIds = gameBankIds(item);
+  const candidates = [...state.banks].sort((a, b) => bankLabel(a).localeCompare(bankLabel(b), "fr", { numeric: true }));
+  for (const [index, id] of selectedIds.entries()) {
+    if (!candidates.some(bank => bank.id === id)) {
+      candidates.push({ id, name: item.bankNames?.[index] || item.bankName, missing: true });
+    }
+  }
+  return '<fieldset class="bank-choices"><legend>Listes de questions</legend>' +
+    '<p class="field-help">Cochez une ou plusieurs listes, avec au moins trois questions au total.</p>' +
+    candidates.map(bank => '<label class="bank-choice"><input type="checkbox" name="bankIds" value="' + h(bank.id) + '"' +
+      (selectedIds.includes(bank.id) ? " checked" : "") + '><span><strong>' + h(bank.name) + "</strong><small>" +
+      (bank.missing ? "Liste supprimée" : [h(bankMetadata(bank)), plural(bank.questions.length, "question")].filter(Boolean).join(" · ")) +
+      "</small></span></label>").join("") + "</fieldset>";
+}
+
+function sameSelection(a, b) {
+  return a.length === b.length && a.every(id => b.includes(id));
+}
+
 function editGame(id) {
   const item = find("games", id);
   const renameOnly = item && item.status !== "ready";
-  const eligible = state.banks.filter(bank => bank.questions.length >= 3);
-  if (!item && (!state.classes.length || !eligible.length)) {
-    const message = !state.classes.length ? "Créez une classe avec au moins un élève." : "Créez une liste d’au moins trois questions, une par action.";
+  const questionCount = state.banks.reduce((count, bank) => count + bank.questions.length, 0);
+  if (!item && (!state.classes.length || questionCount < 3)) {
+    const message = !state.classes.length ? "Créez une classe avec au moins un élève." : "Ajoutez au moins trois questions à vos listes, une par action.";
     toast(message, true);
     location.hash = !state.classes.length ? "#classes" : "#banks";
     return;
   }
-  const includeOriginal = (items, originalId, name) => item && !items.some(candidate => candidate.id === originalId)
-    ? [...items, { id: originalId, name }] : items;
-  const selectors = renameOnly ? "" :
-    selectItems("Classe", "classId", includeOriginal(state.classes, item?.classId, item?.className), item?.classId) +
-    selectItems("Liste de questions", "bankId", includeOriginal(eligible, item?.bankId, item?.bankName), item?.bankId);
+  const classes = item && !find("classes", item.classId)
+    ? [...state.classes, { id: item.classId, name: item.className }]
+    : state.classes;
+  const selectors = renameOnly ? "" : selectItems("Classe", "classId", classes, item?.classId) + bankChoices(item);
 
   showDialog(item ? "Modifier la partie" : "Générer une partie", inputName(item?.name) + selectors,
     item ? "Enregistrer" : "Générer", async fields => {
@@ -342,23 +384,29 @@ function editGame(id) {
       if (!name) throw new Error("Indiquez le nom de la partie.");
       const existing = id ? find("games", id) : null;
       if (id && !existing) throw new Error("Cette partie a été supprimée.");
-      if (existing && existing.status !== "ready" && !renameOnly) throw new Error("Cette partie a démarré sur un autre appareil. Rouvrez la fenêtre pour la renommer.");
-      const classId = String(fields.get("classId") || existing.classId);
-      const bankId = String(fields.get("bankId") || existing.bankId);
-      const klass = find("classes", classId);
-      const bank = find("banks", bankId);
-      const keepClass = existing?.classId === classId;
-      const keepBank = existing?.bankId === bankId;
-      if ((!keepClass && !klass) || (!keepBank && (!bank || bank.questions.length < 3))) {
-        throw new Error("Sélectionnez une classe et une liste d’au moins trois questions.");
+      if (renameOnly) return save(next => replace(next, "games", { ...existing, name }), "Partie enregistrée.");
+      if (existing?.status && existing.status !== "ready") {
+        throw new Error("Cette partie a démarré sur un autre appareil. Rouvrez la fenêtre pour la renommer.");
       }
+      ensureUnchanged(state, "games", item);
+      const classId = String(fields.get("classId"));
+      const bankIds = fields.getAll("bankIds");
+      const klass = find("classes", classId);
+      const keepClass = existing?.classId === classId;
+      const keepBanks = existing && sameSelection(bankIds, gameBankIds(existing));
+      if (!keepClass && !klass) throw new Error("Sélectionnez une classe.");
+      const banks = bankIds.map(bankId => find("banks", bankId));
+      if (!keepBanks && banks.some(bank => !bank)) throw new Error("Décochez les listes supprimées pour modifier la sélection.");
+      const questions = keepBanks ? existing.questions : banks.flatMap(bank => bank.questions);
+      if (questions.length < 3) throw new Error("Sélectionnez des listes contenant au moins trois questions au total.");
+      const bankNames = keepBanks ? (existing.bankNames || [existing.bankName]) : banks.map(bankLabel);
       const game = {
-        ...(existing || { id: uuid(), status: "ready" }), name, classId, bankId,
+        ...(existing || { id: uuid(), status: "ready" }), name, classId,
+        bankIds: keepBanks ? gameBankIds(existing) : bankIds, bankNames, bankName: bankNames.join(" / "),
         className: keepClass ? existing.className : klass.name,
-        bankName: keepBank ? existing.bankName : bank.name,
         players: keepClass ? existing.players : klass.names.map(name => ({ id: uuid(), name, health: maxHealth, hidden: false })),
-        questions: keepBank ? existing.questions : structuredClone(bank.questions),
-        zones: keepBank ? existing.zones : assignZones(bank.questions),
+        questions,
+        zones: keepBanks ? existing.zones : assignZones(questions),
       };
       const ok = await save(next => replace(next, "games", game), "Partie enregistrée.");
       if (ok) location.hash = "#games/" + game.id;
@@ -400,6 +448,17 @@ document.addEventListener("click", event => {
   const control = event.target.closest("[data-action]");
   if (!control || writeInProgress) return;
   const { action, id } = control.dataset;
+  if (action === "signin") {
+    control.disabled = true;
+    firebase.signIn().catch(error => {
+      const hints = {
+        "auth/popup-blocked": "Autorisez les fenêtres pop-up pour ce site, puis réessayez.",
+        "auth/unauthorized-domain": "Le domaine de ce site doit être autorisé dans Firebase Authentication.",
+      };
+      if (error.code !== "auth/popup-closed-by-user") toast(hints[error.code] || "La connexion Google a échoué. Réessayez.", true);
+    }).finally(() => { control.disabled = false; });
+  }
+  if (action === "signout") firebase.signOut().catch(() => toast("La déconnexion a échoué.", true));
   if (action === "edit-classes") editClass(id);
   if (action === "edit-banks") editBank(id);
   if (action === "edit-games") editGame(id);
@@ -422,15 +481,20 @@ document.addEventListener("click", event => {
 
 function signIn() {
   const returnTo = encodeURIComponent(location.pathname + location.search + location.hash);
+  const control = firebase ? button("Se connecter avec Google", "signin", "", "primary") :
+    '<a class="btn primary" target="_top" href="/signin-with-chatgpt?return_to=' + returnTo + '">Se connecter avec ChatGPT</a>';
   app.innerHTML = '<main class="login"><div class="brand-mark">' + icon("bolt") +
-    '</div><h1>Battle Royale</h1><p>Connectez-vous pour retrouver votre espace professeur.</p><a class="btn primary" target="_top" href="/signin-with-chatgpt?return_to=' +
-    returnTo + '">Se connecter avec ChatGPT</a></main>';
+    '</div><h1>Battle Royale</h1><p class="login-tagline">' + subtitle + '</p><p>Connectez-vous pour retrouver votre espace professeur.</p>' +
+    control + '</main>';
+}
+
+function unavailable(message) {
+  app.innerHTML = '<main class="login"><div class="brand-mark">' + icon("bolt") +
+    '</div><h1>Battle Royale</h1><p class="login-tagline">' + subtitle + '</p><p>' + h(message) + '</p></main>';
 }
 
 let projectionText = "";
 let projectionData = null;
-const projectionId = new URLSearchParams(location.search).get("game");
-
 function fitProjection() {
   const grid = document.querySelector(".projection-grid");
   if (!grid || !projectionData?.players.length) return;
@@ -452,63 +516,85 @@ function fitProjection() {
   grid.style.setProperty("--player-font", Math.max(1, best.size) + "px");
 }
 
+function renderProjection({ status, data }) {
+  if (status === 401) {
+    signIn();
+    return;
+  }
+  if (status === 404) {
+    projectionText = "";
+    app.innerHTML = '<main class="login"><h1>Partie introuvable</h1><a class="btn outline" href="./#games">Revenir aux parties</a></main>';
+    return;
+  }
+  if (status !== 200) {
+    projectionOffline();
+    return;
+  }
+  const fingerprint = JSON.stringify(data);
+  if (fingerprint !== projectionText) {
+    projectionText = fingerprint;
+    projectionData = data;
+    document.title = data.title + " · Projection";
+    const inPlay = data.players.filter(player => player.health > 0).length;
+    app.innerHTML = '<main class="projection"><header class="projection-heading"><div class="projection-title"><span class="brand-mark">' + icon("bolt") +
+      '</span><h1>' + h(data.title) + '</h1></div><div class="projection-status"><span>' + inPlay + " / " + data.players.length + " en jeu</span>" +
+      badge(data.status) + button("Plein écran", "fullscreen", "", "subtle screen-btn", "full") + '</div></header><div class="projection-grid">' +
+      data.players.map(player => '<article class="project-player' + (player.health === 0 ? " eliminated" : "") + (player.hidden ? " concealed" : "") + '">' +
+        '<div class="project-name">' + h(player.name) + (player.hidden ? '<span role="img" aria-label="Caché" class="conceal-icon">' + icon("hidden") + "</span>" : "") +
+        "</div>" + hearts(player) + "</article>").join("") + '</div><p class="projection-offline" hidden>Connexion interrompue. Reconnexion en cours…</p></main>';
+    fitProjection();
+  }
+  app.querySelector(".projection-offline").hidden = true;
+}
+
+function projectionOffline() {
+  const offline = app.querySelector(".projection-offline");
+  if (offline) offline.hidden = false;
+  else app.innerHTML = '<p class="loading">Connexion à la partie…</p>';
+}
+
 async function project() {
   try {
-    const { status, data } = await request("/api/projection/" + encodeURIComponent(projectionId || ""));
-    if (status === 401) {
-      signIn();
-      return;
-    }
-    if (status !== 200) {
-      if (status === 404) {
-        app.innerHTML = '<main class="login"><h1>Partie introuvable</h1><a class="btn outline" href="/#games">Revenir aux parties</a></main>';
-        return;
-      }
-      throw new Error(data.message);
-    }
-    const fingerprint = JSON.stringify(data);
-    if (fingerprint !== projectionText) {
-      projectionText = fingerprint;
-      projectionData = data;
-      document.title = data.title + " · Projection";
-      const inPlay = data.players.filter(player => player.health > 0).length;
-      app.innerHTML = '<main class="projection"><header class="projection-heading"><div class="projection-title"><span class="brand-mark">' + icon("bolt") +
-        '</span><h1>' + h(data.title) + '</h1></div><div class="projection-status"><span>' + inPlay + " / " + data.players.length + " en jeu</span>" +
-        badge(data.status) + button("Plein écran", "fullscreen", "", "subtle screen-btn", "full") + '</div></header><div class="projection-grid">' +
-        data.players.map(player => '<article class="project-player' + (player.health === 0 ? " eliminated" : "") + (player.hidden ? " concealed" : "") + '">' +
-          '<div class="project-name">' + h(player.name) + (player.hidden ? '<span role="img" aria-label="Caché" class="conceal-icon">' + icon("hidden") + "</span>" : "") +
-          "</div>" + hearts(player) + "</article>").join("") + '</div><p class="projection-offline" hidden>Connexion interrompue. Reconnexion en cours…</p></main>';
-      fitProjection();
-    }
-    app.querySelector(".projection-offline").hidden = true;
-  } catch {
-    const offline = app.querySelector(".projection-offline");
-    if (offline) offline.hidden = false;
-    else app.innerHTML = '<p class="loading">Connexion à la partie…</p>';
-  }
+    const result = await request("/api/projection/" + encodeURIComponent(projectionId || ""));
+    renderProjection(result);
+    if (result.status === 401 || result.status === 404) return;
+  } catch { projectionOffline(); }
   setTimeout(project, 2000);
 }
 
 async function refreshWorkspace(initial = false) {
   if (writeInProgress || (!initial && document.visibilityState === "hidden")) return;
   const startRevision = revision;
+  const session = activeSession;
   try {
     const { status, data } = await request("/api/state");
+    if (session !== activeSession) return;
     if (status === 401) {
       signIn();
       return;
     }
     if (status !== 200) throw new Error(data.message);
-    if (!writeInProgress && revision === startRevision && (initial || data.revision > revision)) {
+    if (!writeInProgress && revision === startRevision && (initial || data.revision > revision || !app.querySelector(".topbar"))) {
       ({ revision, state, email } = data);
       render();
     }
   } catch {
-    if (initial) app.innerHTML = '<main class="login"><h1>Connexion interrompue</h1><p>Votre espace n’a pas pu être chargé.</p><button class="btn primary" type="button" data-action="reload">Réessayer</button></main>';
+    if (initial && session === activeSession) app.innerHTML = '<main class="login"><h1>Connexion interrompue</h1><p>Votre espace n’a pas pu être chargé.</p><button class="btn primary" type="button" data-action="reload">Réessayer</button></main>';
   }
 }
 
-if (location.pathname === "/projection") {
+async function connectionMode() {
+  const response = await fetch("./firebase-config.json", { cache: "no-cache" });
+  if (response.status === 404 && !location.hostname.endsWith(".github.io")) return "sites";
+  if (!response.ok) throw new Error("La configuration du site ne répond pas.");
+  const { config } = await response.json();
+  if (!config) return "pending";
+  const { connectFirebase } = await import("./firebase.js");
+  firebase = await connectFirebase(config);
+  return "firebase";
+}
+
+if (isProjection) {
   window.addEventListener("resize", fitProjection);
   document.addEventListener("click", async event => {
     if (!event.target.closest('[data-action="fullscreen"]')) return;
@@ -517,15 +603,49 @@ if (location.pathname === "/projection") {
       else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
     } catch { toast("Le plein écran est indisponible sur ce navigateur.", true); }
   });
-  project();
 } else {
-  let loaded = false;
-  window.addEventListener("hashchange", () => { if (loaded && app.querySelector(".topbar")) render(); });
+  window.addEventListener("hashchange", () => { if (app.querySelector(".topbar")) render(); });
   document.addEventListener("click", event => {
     if (event.target.closest('[data-action="reload"]')) location.reload();
   });
-  await refreshWorkspace(true);
-  loaded = true;
-  setInterval(() => refreshWorkspace(), 5000);
-  document.addEventListener("visibilitychange", () => refreshWorkspace());
+}
+
+try {
+  const mode = await connectionMode();
+  if (mode === "pending") {
+    unavailable("La connexion Google et la sauvegarde sont en attente de configuration.");
+  } else if (mode === "firebase") {
+    firebase.onAuth(user => {
+      unsubscribe();
+      activeSession++;
+      if (dialog.open) dialog.close();
+      state = storage;
+      revision = 0;
+      email = "";
+      projectionText = "";
+      projectionData = null;
+      if (!user) {
+        signIn();
+      } else if (isProjection) {
+        if (!/^[0-9a-f-]{36}$/.test(projectionId || "")) renderProjection({ status: 404 });
+        else unsubscribe = firebase.watchProjection(projectionId, renderProjection, projectionOffline);
+      } else {
+        const session = activeSession;
+        refreshWorkspace(true).then(() => {
+          if (session === activeSession) {
+            unsubscribe = firebase.watchWorkspace(() => refreshWorkspace(), () => toast("Synchronisation indisponible.", true));
+          }
+        });
+      }
+    });
+    if (!isProjection) document.addEventListener("visibilitychange", () => refreshWorkspace());
+  } else if (isProjection) {
+    project();
+  } else {
+    await refreshWorkspace(true);
+    setInterval(() => refreshWorkspace(), 5000);
+    document.addEventListener("visibilitychange", () => refreshWorkspace());
+  }
+} catch {
+  unavailable("Le service de connexion ne répond pas. Rechargez la page dans un instant.");
 }

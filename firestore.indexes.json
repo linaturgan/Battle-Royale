@@ -1,0 +1,8 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    { "collectionGroup": "classes", "fieldPath": "payload", "indexes": [] },
+    { "collectionGroup": "banks", "fieldPath": "payload", "indexes": [] },
+    { "collectionGroup": "games", "fieldPath": "payload", "indexes": [] }
+  ]
+}

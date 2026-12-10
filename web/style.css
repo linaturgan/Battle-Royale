@@ -167,3 +167,17 @@ input[type=file]::file-selector-button { color: var(--text); padding: 5px 8px; b
   .projection-status span { font-size: .78rem; }
 }
 .dialog-notice { padding: 8px 20px; color: #ffd3d8; background: #5e2837; font-size: .9rem; }
+.hero .hero-tagline { margin: 15px 0 0; color: var(--accent); font-weight: 760; }
+.hero-tagline + p { margin-top: 8px; }
+.login .login-tagline { color: var(--accent); font-weight: 750; }
+.bank-metadata { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.bank-choices { min-width: 0; margin: 0; padding: 8px 11px 11px; border: 1px solid #465573; border-radius: 10px; }
+.bank-choices legend { padding-inline: 5px; font-size: .94rem; font-weight: 680; }
+.bank-choice { grid-template-columns: auto 1fr; gap: 10px; align-items: center; padding: 8px 3px; cursor: pointer; }
+.bank-choice + .bank-choice { border-top: 1px solid var(--line); }
+.bank-choice input { width: 17px; height: 17px; accent-color: var(--accent); }
+.bank-choice strong, .bank-choice small { display: block; overflow-wrap: anywhere; }
+.bank-choice small { color: var(--muted); font-size: .86rem; font-weight: 500; }
+@media (max-width: 430px) { .bank-metadata { grid-template-columns: 1fr; } }
+.account-signout { border: 0; padding: 0; color: var(--muted); background: transparent; }
+.account-signout:hover { color: var(--accent); }
