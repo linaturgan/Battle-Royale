@@ -1,7 +1,7 @@
 import {
   assignZones, defaultHideMinutes, defaultQuestionCounts, detectChapterNumber, gradeCode, importNames, importQuestions,
   isPlayerHidden, levels, maxHealth, numberQuestions, playerAvatars, questionSections, questionTextLimit,
-  resurrectionQuestionCount, statuses, zones,
+  resurrectionQuestionCount, statuses, studentOrder, zones,
 } from "./domain.js";
 import { checkPupilSheet, downloadPdf } from "./pdf.js";
 import { arenaLayout } from "./arena.js";
@@ -238,8 +238,10 @@ function gamePage(game, view) {
     (absences ? " · " + plural(absences, "absent") : "") + "</p></div>" +
     (active || game.status === "paused" ? button("Terminer la partie", "finish", game.id, "quiet danger") : "") +
     "</div>" + (!active && !completed ? '<p class="play-hint">' + (game.status === "paused" ? "Reprenez la partie pour modifier les points de vie." : "Démarrez la partie pour activer les commandes.") + "</p>" : "") +
-    '<ul class="rows player-rows">' + game.players.map((player, index) =>
-      playerRow({ ...player, hidden: isPlayerHidden(player, game) }, active, player.avatar || avatars[index])).join("") + "</ul></section>";
+    '<ul class="rows player-rows">' + studentOrder(game.players.map(player => player.name)).map(index => {
+      const player = game.players[index];
+      return playerRow({ ...player, hidden: isPlayerHidden(player, game) }, active, player.avatar || avatars[index]);
+    }).join("") + "</ul></section>";
 }
 
 function listPage(group) {
@@ -329,7 +331,7 @@ function editClass(id) {
   showDialog(item ? "Modifier la classe" : "Créer une classe", inputName(item?.name) +
     '<label>Importer un CSV<input type="file" id="csv" accept=".csv,text/csv,text/tab-separated-values"></label>' +
     '<p class="field-help">Une colonne « Nom complet » ou deux colonnes « Nom » et « Prénom ».</p>' +
-    '<label>Élèves <span class="field-help">Un nom par ligne</span><textarea name="names" rows="8" required placeholder="Camille Martin">' +
+    '<label>Élèves <span class="field-help">Prénom Nom, un élève par ligne</span><textarea name="names" rows="8" required placeholder="Camille Martin">' +
     h(item?.names.join("\n")) + "</textarea></label>", "Enregistrer", fields => {
     const names = String(fields.get("names")).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     const name = String(fields.get("name")).trim();
@@ -488,8 +490,8 @@ function bindAbsencePicker(item, classes) {
       classes.find(klass => klass.id === classId)?.names || [];
     picker.hidden = !names.length;
     picker.innerHTML = names.length ? '<fieldset class="absence-choices"><legend>Élèves absents</legend>' +
-      '<div class="absence-options">' + names.map((name, index) => '<label><input type="checkbox" name="absent" value="' + index + '"' +
-        (choices.get(classId)?.has(String(index)) ? " checked" : "") + "><span>" + h(name) + "</span></label>").join("") +
+      '<div class="absence-options">' + studentOrder(names).map(index => '<label><input type="checkbox" name="absent" value="' + index + '"' +
+        (choices.get(classId)?.has(String(index)) ? " checked" : "") + "><span>" + h(names[index]) + "</span></label>").join("") +
       "</div></fieldset>" : "";
   }
   select.onchange = () => {

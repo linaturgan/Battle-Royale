@@ -132,6 +132,22 @@ const separators = [";", "\t", ","];
 const labelKey = value => value.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
 const firstCsvRow = text => text.replace(/"(?:[^"]|"")*"/g, "").trimStart().split(/\r\n?|\n/, 1)[0];
 
+const studentCollator = new Intl.Collator("fr", { sensitivity: "base", numeric: true });
+
+function studentSortKey(name) {
+  const [family, given] = name.split(",", 2).map(part => part.trim());
+  if (given) return given + " " + family;
+  const words = name.trim().split(/\s+/);
+  const firstMixedCase = words.findIndex(word => word !== word.toUpperCase());
+  if (firstMixedCase > 0) return [...words.slice(firstMixedCase), ...words.slice(0, firstMixedCase)].join(" ");
+  return words.join(" ");
+}
+
+export function studentOrder(names) {
+  return names.map((name, index) => ({ index, key: studentSortKey(name) }))
+    .sort((a, b) => studentCollator.compare(a.key, b.key)).map(({ index }) => index);
+}
+
 const gradeAliases = new Map([
   ["sixieme", "6"], ["cinquieme", "5"], ["quatrieme", "4"], ["troisieme", "3"],
   ["seconde", "2"], ["premiere", "1"], ["terminale", "T"], ["term", "T"],
