@@ -150,14 +150,20 @@ function rows(group) {
   }).join("") + "</ul>";
 }
 
+function heroArt() {
+  return '<div class="hero-art" aria-hidden="true"><div class="hero-orbit"></div>' +
+    '<div class="hero-card"><span>♥</span><strong>+</strong></div>' +
+    '<div class="hero-card"><span>◆</span><strong>?</strong></div>' +
+    '<div class="hero-card"><span>✦</span><strong>' + icon("bolt") + '</strong></div></div>';
+}
+
 function dashboard() {
   const cards = [["Classes", "classes", "users", "Gérer les classes", "roster"],
     ["Listes de questions", "banks", "cards", "Gérer les listes", "questions"],
     ["Parties", "games", "play", "Voir les parties", "games"]];
   return '<section class="hero"><div class="hero-copy"><h1>Battle Royale</h1><p class="hero-tagline">' + subtitle + '</p><p>Préparez vos questions, lancez la partie et suivez votre classe en direct.</p>' +
     button("Générer une partie", "edit-games", "", "primary", "plus") +
-    '</div><div class="hero-art" aria-hidden="true"><div class="hero-orbit"></div><div class="hero-card"><span>♥</span><strong>+</strong></div><div class="hero-card"><span>◆</span><strong>?</strong></div><div class="hero-card"><span>✦</span><strong>' +
-    icon("bolt") + '</strong></div></div></section><div class="overview">' + cards.map(([title, group, symbol, label, css]) =>
+    '</div>' + heroArt() + '</section><div class="overview">' + cards.map(([title, group, symbol, label, css]) =>
       '<section class="overview-card ' + css + '"><span class="tile-icon">' + icon(symbol) + '</span><div class="metric">' + state[group].length + "</div><h2>" + title + "</h2>" +
       link(label, "#" + group, "subtle") + "</section>").join("") +
     '</div><section class="panel"><div class="panel-heading"><h2>Parties enregistrées</h2>' + (state.games.length ? link("Toutes les parties", "#games", "quiet") : "") +
@@ -479,18 +485,21 @@ document.addEventListener("click", event => {
   if (["life-down", "life-up", "conceal"].includes(action)) updatePlayer(action, id);
 });
 
+function showLogin(message, control = "") {
+  app.innerHTML = '<main class="shell welcome"><section class="hero welcome-hero"><div class="hero-copy"><h1>Battle Royale</h1>' +
+    '<p class="hero-tagline">' + subtitle + '</p><p>' + h(message) + '</p>' + control +
+    '</div>' + heroArt() + '</section></main>';
+}
+
 function signIn() {
   const returnTo = encodeURIComponent(location.pathname + location.search + location.hash);
   const control = firebase ? button("Se connecter avec Google", "signin", "", "primary") :
     '<a class="btn primary" target="_top" href="/signin-with-chatgpt?return_to=' + returnTo + '">Se connecter avec ChatGPT</a>';
-  app.innerHTML = '<main class="login"><div class="brand-mark">' + icon("bolt") +
-    '</div><h1>Battle Royale</h1><p class="login-tagline">' + subtitle + '</p><p>Connectez-vous pour retrouver votre espace professeur.</p>' +
-    control + '</main>';
+  showLogin("Connectez-vous pour retrouver votre espace professeur.", control);
 }
 
 function unavailable(message) {
-  app.innerHTML = '<main class="login"><div class="brand-mark">' + icon("bolt") +
-    '</div><h1>Battle Royale</h1><p class="login-tagline">' + subtitle + '</p><p>' + h(message) + '</p></main>';
+  showLogin(message);
 }
 
 let projectionText = "";
