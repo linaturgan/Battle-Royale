@@ -6,6 +6,7 @@ const scale = 2;
 const margin = 44;
 const ink = "#162238";
 const muted = "#4d5a70";
+const sectionGap = 8;
 const encoder = new TextEncoder();
 const encode = value => encoder.encode(value);
 
@@ -84,12 +85,34 @@ function writer(ctx) {
   };
 }
 
+function drawSectionHeading(ctx, write, section, x, y, width, continued) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, width, 22, [8, 8, 0, 0]);
+  ctx.fillStyle = section.tint;
+  ctx.fill();
+  write(section.title + (continued ? " (suite)" : ""), x + 10, y + 15, 12, section.color, true);
+}
+
+function drawSectionBorder(ctx, section, x, top, width, bottom) {
+  ctx.beginPath();
+  ctx.roundRect(x, top, width, bottom - top, 8);
+  ctx.strokeStyle = section.color + "b8";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+function drawRowDivider(ctx, x, y, width) {
+  ctx.fillStyle = "#e2e8f0";
+  ctx.fillRect(x + 7, y, width - 14, .6);
+}
+
 function chooseSheetLayout(ctx, game) {
   const entries = questionSections(game).flatMap(section => section.questions.map(question => ({ section, question })));
   const inset = 30;
   const gutter = 18;
   const top = 118;
   const sectionHeight = 28;
+  const sectionOverhead = sectionHeight + sectionGap;
   for (const [width, height, sizes] of [
     [pageWidth, pageHeight, [11, 10.5, 10, 9.5]],
     [842, 1191, [12, 11, 10, 9.5]],
@@ -107,7 +130,7 @@ function chooseSheetLayout(ctx, game) {
       // Try section boundaries first, then split a long section across columns if needed.
       const cumulative = [0];
       for (const [index, row] of rows.entries()) {
-        cumulative.push(cumulative.at(-1) + row.height + (row.section === rows[index - 1]?.section ? 0 : sectionHeight));
+        cumulative.push(cumulative.at(-1) + row.height + (row.section === rows[index - 1]?.section ? 0 : sectionOverhead));
       }
       if (cumulative.at(-1) > 2 * (height - top - 48)) continue;
       function balance(boundariesOnly) {
@@ -115,7 +138,7 @@ function chooseSheetLayout(ctx, game) {
         for (let index = 1; index <= rows.length; index++) {
           const inside = rows[index - 1]?.section === rows[index]?.section;
           if (boundariesOnly && inside) continue;
-          const rightHeight = cumulative.at(-1) - cumulative[index] + (inside ? sectionHeight : 0);
+          const rightHeight = cumulative.at(-1) - cumulative[index] + (inside ? sectionOverhead : 0);
           const tallest = Math.max(cumulative[index], rightHeight);
           if (tallest <= height - top - 48 && (!best || tallest < best.tallest)) best = { index, tallest };
         }
@@ -159,24 +182,25 @@ function pupilSheet(game) {
   for (const [index, column] of columns.entries()) {
     const x = inset + index * (columnWidth + gutter);
     let y = top;
+    let frameTop = y;
     for (const [rowIndex, row] of column.entries()) {
       const { section, question, lines } = row;
       if (column[rowIndex - 1]?.section !== section) {
         const continued = rowIndex === 0 && columns[index - 1]?.at(-1)?.section === section;
-        ctx.fillStyle = section.tint;
-        ctx.fillRect(x, y, columnWidth, 22);
-        ctx.fillStyle = section.color;
-        ctx.fillRect(x, y, 3, 22);
-        write(section.title + (continued ? " (suite)" : ""), x + 9, y + 15, 12, section.color, true);
+        frameTop = y;
+        drawSectionHeading(ctx, write, section, x, y, columnWidth, continued);
         y += sectionHeight;
       }
       const baseline = y + size + 1;
-      write(question.code, x + 4, baseline, 9, section.color, true, codeWidth - 10);
-      write(levels[question.level], x + 4, baseline + 10, 8, muted);
+      write(question.code, x + 8, baseline, 9, section.color, true, codeWidth - 12);
+      write(levels[question.level], x + 8, baseline + 10, 8, muted);
       lines.forEach((line, i) => write(line, x + codeWidth, baseline + i * lineHeight, size));
       y += row.height;
-      ctx.fillStyle = "#e2e8f0";
-      ctx.fillRect(x, y - 2, columnWidth, .6);
+      if (column[rowIndex + 1]?.section === section) drawRowDivider(ctx, x, y - 1, columnWidth);
+      else {
+        drawSectionBorder(ctx, section, x, frameTop, columnWidth, y);
+        y += sectionGap;
+      }
     }
   }
   ctx.fillStyle = "#d8dfe8";
@@ -219,42 +243,49 @@ function correctionSheet(game) {
     y = 109 + title.length * 15;
   }
 
-  function heading(title, color) {
-    ctx.fillStyle = "#eef1f6";
-    ctx.fillRect(margin, y, width, 27);
-    ctx.fillStyle = color;
-    ctx.fillRect(margin, y, 4, 27);
-    write(title, margin + 12, y + 18, 12, color, true);
-    y += 32;
-  }
-
   startPage();
+  const pageBottom = 770;
+  const headingHeight = 28;
+  const lineHeight = 16;
+  const rowHeight = lines => Math.max(30, lines * lineHeight + 10);
+  const freshPageHeight = pageBottom - y - headingHeight;
   for (const section of questionSections(game)) {
-    if (y + 61 > 770) {
-      save();
-      startPage();
+    let frameTop = null;
+    let continued = false;
+    function finishFrame() {
+      if (frameTop === null) return;
+      drawSectionBorder(ctx, section, margin, frameTop, width, y);
+      frameTop = null;
+      y += sectionGap;
     }
-    heading(section.title, section.color);
     for (const question of [...section.questions].sort((a, b) => a.code.localeCompare(b.code, "fr", { numeric: true }))) {
       ctx.font = "12px Arial, sans-serif";
-      const lines = wrap(ctx, question.answer, width - textStart - 4);
+      const lines = wrap(ctx, question.answer, width - textStart - 8);
       let offset = 0;
       while (offset < lines.length) {
-        if (y + 37 > 770 || (offset === 0 && y + lines.length * 16 + 17 > 770 && lines.length < 34)) {
+        const remaining = lines.length - offset;
+        const needed = rowHeight(remaining) <= freshPageHeight ? rowHeight(remaining) : rowHeight(1);
+        if (y + (frameTop === null ? headingHeight : 0) + needed > pageBottom) {
+          finishFrame();
           save();
           startPage();
-          heading(section.title + " (suite)", section.color);
         }
-        const count = Math.min(lines.length - offset, Math.floor((770 - y - 15) / 16));
-        write(question.code, margin + 7, y + 15, 10, section.color, true, textStart - 14);
-        for (let i = 0; i < count; i++) write(lines[offset + i], margin + textStart, y + 15 + i * 16, 12);
+        if (frameTop === null) {
+          frameTop = y;
+          drawSectionHeading(ctx, write, section, margin, y, width, continued);
+          continued = true;
+          y += headingHeight;
+        } else {
+          drawRowDivider(ctx, margin, y, width);
+        }
+        const count = Math.min(remaining, Math.floor((pageBottom - y - 10) / lineHeight));
+        write(question.code, margin + 9, y + 15, 10, section.color, true, textStart - 15);
+        for (let i = 0; i < count; i++) write(lines[offset + i], margin + textStart, y + 15 + i * lineHeight, 12);
         offset += count;
-        y += Math.max(38, count * 16 + 13);
-        ctx.fillStyle = "#e3e7ed";
-        ctx.fillRect(margin, y - 4, width, 0.6);
+        y += rowHeight(count);
       }
     }
-    y += 10;
+    finishFrame();
   }
   save();
   return imagePdf(pages);

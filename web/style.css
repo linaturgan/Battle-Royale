@@ -78,6 +78,9 @@ h2 { font-size: 1.27rem; font-weight: 760; }
 .row-text { min-width: 0; overflow-wrap: anywhere; }
 .row-name { display: flex; align-items: center; flex-wrap: wrap; column-gap: 10px; font-weight: 750; }
 .row-actions { display: flex; flex: none; gap: 5px; align-items: center; flex-wrap: wrap; }
+.rows .game-list-row { flex-wrap: wrap; }
+.game-list-row .row-text { flex: 1 1 240px; }
+.game-list-row .row-actions { flex: 0 1 auto; max-width: 100%; }
 .badge { display: inline-flex; align-items: center; gap: 5px; width: max-content; white-space: nowrap; padding: 4px 9px; border-radius: 50px; background: #364259; color: #e6ecf8; font-size: .84rem; line-height: 1.25; font-weight: 700; }
 .badge.active { background: #244d46; color: #bcf2dc; }
 .badge.paused { background: #4a3c27; color: #ffd5a1; }

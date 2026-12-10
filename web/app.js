@@ -138,7 +138,7 @@ function link(label, href, css = "", symbol = "") {
   return '<a class="btn ' + css + '" href="' + href + '">' + (symbol ? icon(symbol) : "") + label + "</a>";
 }
 
-function rows(group) {
+function rows(group, showDownloads = false) {
   const collection = state[group];
   if (!collection.length) {
     const content = {
@@ -154,8 +154,13 @@ function rows(group) {
     const detail = group === "classes" ? plural(item.names.length, "élève") :
       group === "banks" ? [h(bankMetadata(item)), plural(item.questions.length, "question")].filter(Boolean).join(" · ") :
       h(item.className) + " · " + h(item.bankName) + " · " + plural(item.players.length, "élève");
-    return '<li><div class="row-text"><div class="row-name">' + h(item.name) + (isGame ? badge(item.status) : "") + '</div><div class="muted">' + detail + '</div></div><div class="row-actions">' +
+    const downloads = showDownloads && isGame ?
+      button("PDF élèves", "pdf", item.id, "outline", "download") +
+      button("Corrigé prof (PDF)", "answers", item.id, "outline", "download") : "";
+    return (showDownloads ? '<li class="game-list-row">' : '<li>') + '<div class="row-text"><div class="row-name">' +
+      h(item.name) + (isGame ? badge(item.status) : "") + '</div><div class="muted">' + detail + '</div></div><div class="row-actions">' +
       (isGame ? link(item.status === "paused" || item.status === "active" ? "Reprendre la partie" : "Ouvrir", "#games/" + item.id, "subtle") : "") +
+      downloads +
       button("Modifier", "edit-" + group, item.id, "quiet") +
       button("Supprimer", "delete-" + group, item.id, "quiet danger") + "</div></li>";
   }).join("") + "</ul>";
@@ -250,7 +255,7 @@ function listPage(group) {
     games: ["Parties", "Générez une partie ou reprenez une session enregistrée.", "Générer une partie"],
   }[group];
   return '<div class="page-heading">' + heading(details[0], details[1]) + button(details[2], "edit-" + group, "", "primary", "plus") +
-    '</div><section class="panel">' + rows(group) + "</section>";
+    '</div><section class="panel">' + rows(group, group === "games") + "</section>";
 }
 
 function render() {
