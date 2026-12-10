@@ -1,4 +1,7 @@
-import { assignZones, importNames, importQuestions, levels, maxHealth, questionTextLimit, statuses } from "./domain.js";
+import {
+  assignZones, detectChapterNumber, gradeCode, importNames, importQuestions, levels, maxHealth,
+  numberQuestions, questionTextLimit, statuses,
+} from "./domain.js";
 import { downloadPdf } from "./pdf.js";
 
 const app = document.querySelector("#app");
@@ -25,7 +28,12 @@ const heading = (title, description) => '<header class="section-title"><h1>' + t
 const badge = status => '<span class="badge ' + status + '">' + statuses[status] + "</span>";
 const uuid = () => crypto.randomUUID();
 const subtitle = "Les maths, c’est la vie !";
-const bankMetadata = bank => [bank.grade, bank.chapter].filter(Boolean).join(" · ");
+const bankMetadata = bank => [
+  bank.grade,
+  bank.chapterNumber && detectChapterNumber(bank.chapter) !== bank.chapterNumber
+    ? "Chapitre " + bank.chapterNumber + " — " + bank.chapter
+    : bank.chapter,
+].filter(Boolean).join(" · ");
 const bankLabel = bank => [bank.name, bankMetadata(bank)].filter(Boolean).join(" — ");
 const gameBankIds = game => game?.bankIds || (game?.bankId ? [game.bankId] : []);
 const projectionId = new URLSearchParams(location.search).get("game");
@@ -310,22 +318,15 @@ function editClass(id) {
   });
 }
 
-function questionCodes() {
-  return new Set([...state.banks.flatMap(bank => bank.questions.map(question => question.code)), ...questionDraft.map(question => question.code)]);
-}
-
-function newQuestion(used = questionCodes()) {
-  let code;
-  do { code = "Q-" + uuid().slice(0, 8).toUpperCase(); } while (used.has(code));
-  used.add(code);
-  return { code, level: "easy", prompt: "", answer: "" };
+function newQuestion() {
+  return { draftId: uuid(), level: "easy", prompt: "", answer: "" };
 }
 
 function questionFields(question) {
-  return '<fieldset class="question"><legend>' + h(question.code) +
+  return '<fieldset class="question"><legend>' + h(question.code || "Code à l’enregistrement") +
     '</legend><div class="question-tools"><label>Difficulté<select name="level">' +
     Object.entries(levels).map(([key, label]) => '<option value="' + key + '"' + (key === question.level ? " selected" : "") + ">" + label + "</option>").join("") +
-    "</select></label>" + button("Retirer", "remove-question", question.code, "quiet danger") +
+    "</select></label>" + button("Retirer", "remove-question", question.draftId, "quiet danger") +
     '</div><label>Question<textarea name="prompt" rows="2" required maxlength="' + questionTextLimit + '">' + h(question.prompt) +
     '</textarea></label><label>Réponse<textarea name="answer" rows="2" required maxlength="' + questionTextLimit + '">' + h(question.answer) +
     "</textarea></label></fieldset>";
@@ -333,7 +334,7 @@ function questionFields(question) {
 
 function readQuestions() {
   return [...dialog.querySelectorAll(".question")].map((element, index) => {
-    const question = { code: questionDraft[index].code };
+    const question = { ...questionDraft[index] };
     for (const field of ["prompt", "answer", "level"]) question[field] = element.querySelector('[name="' + field + '"]').value;
     return question;
   });
@@ -345,12 +346,16 @@ function updateQuestionFields() {
 
 function editBank(id) {
   const item = find("banks", id);
-  questionDraft = item ? structuredClone(item.questions) : [newQuestion()];
-  const initialCode = item ? null : questionDraft[0].code;
+  questionDraft = item ? item.questions.map(question => ({ ...question, draftId: uuid() })) : [newQuestion()];
+  const initialDraftId = item ? null : questionDraft[0].draftId;
+  const chapterNumber = item?.chapterNumber || detectChapterNumber(item?.chapter);
   showDialog(item ? "Modifier la liste" : "Créer une liste", inputName(item?.name) +
     '<div class="bank-metadata"><label>Niveau de classe<input name="grade" maxlength="60" required list="bank-grades" value="' +
     h(item?.grade) + '" placeholder="Ex. Seconde"></label><label>Chapitre<input name="chapter" maxlength="100" required list="bank-chapters" value="' +
-    h(item?.chapter) + '" placeholder="Ex. Fonctions affines"></label></div>' +
+    h(item?.chapter) + '" placeholder="Ex. Fonctions affines"></label>' +
+    '<label>N° du chapitre<input name="chapterNumber" inputmode="numeric" pattern="[0-9]+" required value="' +
+    h(chapterNumber) + '" placeholder="Ex. 1"></label></div>' +
+    '<p class="field-help">Les codes sont attribués à l’enregistrement. Exemple : 5C1001 pour la 5e, chapitre 1, question 001.</p>' +
     '<datalist id="bank-grades">' + [...new Set(state.banks.map(bank => bank.grade).filter(Boolean))].map(grade => '<option value="' + h(grade) + '"></option>').join("") + '</datalist>' +
     '<datalist id="bank-chapters">' + [...new Set(state.banks.map(bank => bank.chapter).filter(Boolean))].map(chapter => '<option value="' + h(chapter) + '"></option>').join("") + '</datalist>' +
     '<label>Importer des questions (CSV)<input type="file" id="question-csv" accept=".csv,text/csv,text/tab-separated-values" aria-describedby="question-csv-help"></label>' +
@@ -360,23 +365,27 @@ function editBank(id) {
     const name = String(fields.get("name")).trim();
     const grade = String(fields.get("grade") || "").trim();
     const chapter = String(fields.get("chapter") || "").trim();
+    const chapterNumber = Number(fields.get("chapterNumber"));
+    const prefix = gradeCode(grade);
     const questions = readQuestions().map(question => ({ ...question, prompt: question.prompt.trim(), answer: question.answer.trim() }));
-    if (!grade || !chapter) throw new Error("Indiquez le niveau de classe et le chapitre.");
+    if (!prefix || !chapter) throw new Error("Indiquez le niveau de classe et le chapitre.");
+    if (!Number.isSafeInteger(chapterNumber) || chapterNumber < 1) throw new Error("Indiquez un numéro de chapitre supérieur à zéro.");
     if (!name || !questions.length || questions.some(question => !question.prompt || !question.answer)) {
       throw new Error("Indiquez un nom, puis complétez chaque question et sa réponse.");
     }
     return save(next => {
       ensureUnchanged(next, "banks", item);
-      replace(next, "banks", { id: id || uuid(), name, grade, chapter, questions });
+      const numbered = numberQuestions(questions, prefix + "C" + chapterNumber, item?.questions || [],
+        next.banks.filter(bank => bank.id !== id), next.games);
+      replace(next, "banks", { id: id || uuid(), name, grade, chapter, chapterNumber, questions: numbered });
     }, "Liste enregistrée.");
   });
   updateQuestionFields();
   bindCsvImport(dialog.querySelector("#question-csv"), text => {
     const questions = importQuestions(text);
     questionDraft = readQuestions().filter(question =>
-      question.code !== initialCode || question.prompt.trim() || question.answer.trim() || question.level !== "easy");
-    const used = questionCodes();
-    questionDraft.push(...questions.map(question => ({ ...newQuestion(used), ...question })));
+      question.draftId !== initialDraftId || question.prompt.trim() || question.answer.trim() || question.level !== "easy");
+    questionDraft.push(...questions.map(question => ({ ...newQuestion(), ...question })));
     updateQuestionFields();
     return plural(questions.length, "question ajoutée", "questions ajoutées") + ".";
   });
@@ -540,7 +549,7 @@ document.addEventListener("click", event => {
   if (action === "add-question" || action === "remove-question") {
     questionDraft = readQuestions();
     if (action === "add-question") questionDraft.push(newQuestion());
-    else questionDraft = questionDraft.filter(question => question.code !== id);
+    else questionDraft = questionDraft.filter(question => question.draftId !== id);
     updateQuestionFields();
     if (action === "add-question") dialog.querySelector(".question:last-child textarea").focus();
   }

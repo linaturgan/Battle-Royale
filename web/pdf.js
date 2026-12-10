@@ -80,11 +80,14 @@ export function makePdf(game, answers = false) {
   const pages = [];
   let y = 0;
   const width = pageWidth - 2 * margin;
+  ctx.font = "700 10px Arial, sans-serif";
+  const longestCode = game.questions.reduce((longest, question) => Math.max(longest, ctx.measureText(question.code).width), 0);
+  const textStart = Math.max(91, Math.min(width * .4, longestCode + 18));
 
-  function write(text, x, top, size, color = ink, bold = false) {
+  function write(text, x, top, size, color = ink, bold = false, maxWidth) {
     ctx.font = (bold ? "700 " : "") + size + "px Arial, sans-serif";
     ctx.fillStyle = color;
-    ctx.fillText(text, x, top);
+    ctx.fillText(text, x, top, maxWidth);
   }
 
   function save() {
@@ -122,7 +125,7 @@ export function makePdf(game, answers = false) {
 
   const byCode = new Map(game.questions.map(question => [question.code, question]));
   const sections = answers
-    ? [{ title: "Code question  /  Réponse", color: "#435ca1", questions: [...game.questions].sort((a, b) => a.code.localeCompare(b.code)) }]
+    ? [{ title: "Code question  /  Réponse", color: "#435ca1", questions: [...game.questions].sort((a, b) => a.code.localeCompare(b.code, "fr", { numeric: true })) }]
     : zones.map((zone, index) => ({ ...zone, questions: game.zones[index].map(code => byCode.get(code)) }));
 
   startPage();
@@ -134,7 +137,7 @@ export function makePdf(game, answers = false) {
     heading(section.title, section.color);
     for (const question of section.questions) {
       ctx.font = "12px Arial, sans-serif";
-      const lines = wrap(ctx, answers ? question.answer : question.prompt, width - 95);
+      const lines = wrap(ctx, answers ? question.answer : question.prompt, width - textStart - 4);
       let offset = 0;
       while (offset < lines.length) {
         if (y + 37 > 770 || (offset === 0 && y + lines.length * 16 + 17 > 770 && lines.length < 34)) {
@@ -143,9 +146,9 @@ export function makePdf(game, answers = false) {
           heading(section.title + " (suite)", section.color);
         }
         const count = Math.min(lines.length - offset, Math.floor((770 - y - 15) / 16));
-        write(question.code, margin + 7, y + 15, 10, section.color, true);
+        write(question.code, margin + 7, y + 15, 10, section.color, true, textStart - 14);
         if (!answers) write(levels[question.level], margin + 7, y + 29, 9, muted);
-        for (let i = 0; i < count; i++) write(lines[offset + i], margin + 91, y + 15 + i * 16, 12);
+        for (let i = 0; i < count; i++) write(lines[offset + i], margin + textStart, y + 15 + i * 16, 12);
         offset += count;
         y += Math.max(38, count * 16 + 13);
         ctx.fillStyle = "#e3e7ed";

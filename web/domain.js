@@ -75,6 +75,45 @@ const separators = [";", "\t", ","];
 const labelKey = value => value.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
 const firstCsvRow = text => text.replace(/"(?:[^"]|"")*"/g, "").trimStart().split(/\r\n?|\n/, 1)[0];
 
+const gradeAliases = new Map([
+  ["sixieme", "6"], ["cinquieme", "5"], ["quatrieme", "4"], ["troisieme", "3"],
+  ["seconde", "2"], ["premiere", "1"], ["terminale", "T"], ["term", "T"],
+]);
+
+export function gradeCode(grade) {
+  const key = labelKey(grade).replace(/[^a-z0-9]/g, "");
+  const ordinal = key.match(/^([1-6])(?:e|eme|nde|er|ere|re)$/);
+  return gradeAliases.get(key) || ordinal?.[1] || key.toUpperCase();
+}
+
+export function detectChapterNumber(title = "") {
+  const match = title.match(/^\s*(?:(?:chapitre|chap\.?|c)\s*)?(\d+)(?=\s|[.:–—-]|$)/i);
+  return match && Number(match[1]) > 0 ? Number(match[1]) : "";
+}
+
+export function numberQuestions(questions, prefix, previous, otherBanks, games) {
+  const codesFrom = records => records.flatMap(record => record.questions.map(question => question.code));
+  const others = new Set(codesFrom(otherBanks));
+  const used = new Set([...others, ...codesFrom(games), ...previous.map(question => question.code)]);
+  const kept = new Set();
+  let number = 1;
+  return questions.map(({ code, prompt, answer, level }) => {
+    const suffix = code?.startsWith(prefix) ? code.slice(prefix.length) : "";
+    if (/^\d{3}$/.test(suffix) && suffix !== "000" && !others.has(code) && !kept.has(code)) {
+      kept.add(code);
+      used.add(code);
+      return { code, prompt, answer, level };
+    }
+    let next;
+    do {
+      if (number > 999) throw new Error("Tous les numéros de question de ce chapitre sont utilisés.");
+      next = prefix + String(number++).padStart(3, "0");
+    } while (used.has(next));
+    used.add(next);
+    return { code: next, prompt, answer, level };
+  });
+}
+
 export function importNames(text) {
   const cleaned = text.replace(/^\uFEFF/, "");
   const firstLine = firstCsvRow(cleaned);
