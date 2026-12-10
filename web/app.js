@@ -1,4 +1,4 @@
-import { assignZones, importNames, levels, maxHealth, statuses } from "./domain.js";
+import { assignZones, importNames, importQuestions, levels, maxHealth, questionTextLimit, statuses } from "./domain.js";
 import { downloadPdf } from "./pdf.js";
 
 const app = document.querySelector("#app");
@@ -174,30 +174,41 @@ function hearts(player) {
   return '<span class="hearts" role="img" aria-label="' + plural(player.health, "point") + " de vie sur " + maxHealth + '">' +
     Array.from({ length: maxHealth }, (_, i) => '<span class="' + (i < player.health ? "heart-on" : "") + '">' + icon("heart") + "</span>").join("") + "</span>";
 }
+
+function playerRow(player, active) {
+  const status = player.absent ? '<span class="badge">Absent</span>' :
+    player.health === 0 ? '<span class="badge">Éliminé</span>' :
+    player.hidden ? '<span class="badge hidden-label">' + icon("hidden") + "Caché</span>" : "";
+  const style = player.absent ? "absent" : player.health === 0 ? "eliminated" : "";
+  const detail = '<div class="row-text ' + style + '"><div class="row-name">' + h(player.name) + status + '</div></div>';
+  if (player.absent) return "<li>" + detail + "</li>";
+  return "<li>" + detail + '<div class="row-actions player-actions">' + hearts(player) +
+    '<button class="btn control" type="button" data-action="life-down" data-id="' + player.id + '" aria-label="Retirer un point à ' + h(player.name) + '"' +
+    (!active || player.health === 0 ? " disabled" : "") + '>−</button><button class="btn control" type="button" data-action="life-up" data-id="' + player.id +
+    '" aria-label="Rendre un point à ' + h(player.name) + '"' + (!active || player.health === maxHealth ? " disabled" : "") + '>+</button>' +
+    '<button class="btn control conceal' + (player.hidden ? " selected" : "") + '" type="button" data-action="conceal" data-id="' + player.id +
+    '" aria-pressed="' + player.hidden + '" aria-label="' + (player.hidden ? "Révéler " : "Cacher ") + h(player.name) + '"' + (!active || player.health === 0 ? " disabled" : "") +
+    ">" + icon(player.hidden ? "hidden" : "eye") + "<span>" + (player.hidden ? "Révéler" : "Cacher") + "</span></button></div></li>";
+}
+
 function gamePage(game) {
   const active = game.status === "active";
   const next = { ready: ["Démarrer la partie", "active"], active: ["Mettre en pause", "paused"], paused: ["Reprendre la partie", "active"] }[game.status];
   const statusButton = next ? button(next[0], "status-" + next[1], game.id, "primary", next[1] === "active" ? "play" : "") : "";
   const completed = game.status === "finished";
-  const remaining = game.players.filter(player => player.health > 0).length;
+  const present = game.players.filter(player => !player.absent);
+  const remaining = present.filter(player => player.health > 0).length;
+  const absences = game.players.length - present.length;
   return '<div class="back">' + link("Toutes les parties", "#games", "quiet") + '</div><div class="page-heading"><div>' +
     heading(h(game.name), h(game.className) + " · " + h(game.bankName)) + '</div>' + badge(game.status) + '</div><div class="game-tools">' + statusButton +
     '<a class="btn outline" href="./?game=' + game.id + '" target="_blank" rel="noopener">' + icon("monitor") + "Afficher au tableau</a>" +
     button("Fiche élèves (PDF)", "pdf", game.id, "outline", "download") + button("Corrigé prof (PDF)", "answers", game.id, "outline", "download") +
     '</div><section class="panel"><div class="panel-heading"><div><h2>Suivi des élèves</h2><p class="muted">' +
-    plural(remaining, "élève en jeu", "élèves en jeu") + " sur " + game.players.length + "</p></div>" +
+    plural(remaining, "élève en jeu", "élèves en jeu") + " sur " + present.length +
+    (absences ? " · " + plural(absences, "absent") : "") + "</p></div>" +
     (active || game.status === "paused" ? button("Terminer la partie", "finish", game.id, "quiet danger") : "") +
     "</div>" + (!active && !completed ? '<p class="play-hint">' + (game.status === "paused" ? "Reprenez la partie pour modifier les points de vie." : "Démarrez la partie pour activer les commandes.") + "</p>" : "") +
-    '<ul class="rows player-rows">' + game.players.map(player =>
-      '<li><div class="row-text ' + (player.health === 0 ? "eliminated" : "") + '"><div class="row-name">' + h(player.name) +
-      (player.health === 0 ? '<span class="badge">Éliminé</span>' : player.hidden ? '<span class="badge hidden-label">' + icon("hidden") + "Caché</span>" : "") +
-      '</div></div><div class="row-actions player-actions">' + hearts(player) +
-      '<button class="btn control" type="button" data-action="life-down" data-id="' + player.id + '" aria-label="Retirer un point à ' + h(player.name) + '"' +
-      (!active || player.health === 0 ? " disabled" : "") + '>−</button><button class="btn control" type="button" data-action="life-up" data-id="' + player.id +
-      '" aria-label="Rendre un point à ' + h(player.name) + '"' + (!active || player.health === maxHealth ? " disabled" : "") + '>+</button>' +
-      '<button class="btn control conceal' + (player.hidden ? " selected" : "") + '" type="button" data-action="conceal" data-id="' + player.id +
-      '" aria-pressed="' + player.hidden + '" aria-label="' + (player.hidden ? "Révéler " : "Cacher ") + h(player.name) + '"' + (!active || player.health === 0 ? " disabled" : "") +
-      ">" + icon(player.hidden ? "hidden" : "eye") + "<span>" + (player.hidden ? "Révéler" : "Cacher") + "</span></button></div></li>").join("") + "</ul></section>";
+    '<ul class="rows player-rows">' + game.players.map(player => playerRow(player, active)).join("") + "</ul></section>";
 }
 
 function listPage(group) {
@@ -250,6 +261,37 @@ function inputName(name) {
   return '<label>Nom<input name="name" maxlength="100" required value="' + h(name) + '"></label>';
 }
 
+function bindCsvImport(input, apply) {
+  const form = input.form;
+  const submit = form.querySelector('button[type="submit"]');
+  const feedback = form.querySelector("[data-csv-feedback]");
+  input.onchange = async () => {
+    if (!input.files.length) return;
+    input.disabled = true;
+    submit.disabled = true;
+    if (feedback) feedback.textContent = "";
+    try {
+      const file = input.files[0];
+      if (file.size > 1_000_000) throw new Error("Ce fichier CSV dépasse 1 Mo.");
+      const bytes = await file.arrayBuffer();
+      if (!input.isConnected || !dialog.open) return;
+      let text;
+      try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+      catch { text = new TextDecoder("windows-1252").decode(bytes); }
+      const message = apply(text);
+      form.querySelector(".dialog-notice").hidden = true;
+      if (feedback) feedback.textContent = message;
+      else toast(message);
+    } catch (error) {
+      if (input.isConnected && dialog.open) toast(error.message, true);
+    } finally {
+      input.value = "";
+      input.disabled = false;
+      submit.disabled = false;
+    }
+  };
+}
+
 function editClass(id) {
   const item = find("classes", id);
   showDialog(item ? "Modifier la classe" : "Créer une classe", inputName(item?.name) +
@@ -266,32 +308,23 @@ function editClass(id) {
       replace(next, "classes", { id: id || uuid(), name, names });
     }, "Classe enregistrée.");
   });
-  const csv = dialog.querySelector("#csv");
-  csv.onchange = async () => {
-    if (!csv.files.length) return;
-    try {
-      const file = csv.files[0];
-      if (file.size > 1_000_000) throw new Error("Ce fichier CSV dépasse 1 Mo.");
-      const bytes = await file.arrayBuffer();
-      let text;
-      try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
-      catch { text = new TextDecoder("windows-1252").decode(bytes); }
-      const names = importNames(text);
-      if (!names.length) throw new Error("Le CSV ne contient aucun nom.");
-      if (!csv.isConnected || !dialog.open) return;
-      const textarea = dialog.querySelector('textarea[name="names"]');
-      textarea.value = [textarea.value.trim(), names.join("\n")].filter(Boolean).join("\n");
-      toast(plural(names.length, "élève importé", "élèves importés") + ".");
-    } catch (error) {
-      toast(error.message, true);
-    } finally { csv.value = ""; }
-  };
+  bindCsvImport(dialog.querySelector("#csv"), text => {
+    const names = importNames(text);
+    if (!names.length) throw new Error("Le CSV ne contient aucun nom.");
+    const textarea = dialog.querySelector('textarea[name="names"]');
+    textarea.value = [textarea.value.trim(), names.join("\n")].filter(Boolean).join("\n");
+    return plural(names.length, "élève importé", "élèves importés") + ".";
+  });
 }
 
-function newQuestion() {
-  const used = new Set([...state.banks.flatMap(bank => bank.questions.map(question => question.code)), ...questionDraft.map(question => question.code)]);
+function questionCodes() {
+  return new Set([...state.banks.flatMap(bank => bank.questions.map(question => question.code)), ...questionDraft.map(question => question.code)]);
+}
+
+function newQuestion(used = questionCodes()) {
   let code;
   do { code = "Q-" + uuid().slice(0, 8).toUpperCase(); } while (used.has(code));
+  used.add(code);
   return { code, level: "easy", prompt: "", answer: "" };
 }
 
@@ -300,8 +333,8 @@ function questionFields(question) {
     '</legend><div class="question-tools"><label>Difficulté<select name="level">' +
     Object.entries(levels).map(([key, label]) => '<option value="' + key + '"' + (key === question.level ? " selected" : "") + ">" + label + "</option>").join("") +
     "</select></label>" + button("Retirer", "remove-question", question.code, "quiet danger") +
-    '</div><label>Question<textarea name="prompt" rows="2" required maxlength="2500">' + h(question.prompt) +
-    '</textarea></label><label>Réponse<textarea name="answer" rows="2" required maxlength="2500">' + h(question.answer) +
+    '</div><label>Question<textarea name="prompt" rows="2" required maxlength="' + questionTextLimit + '">' + h(question.prompt) +
+    '</textarea></label><label>Réponse<textarea name="answer" rows="2" required maxlength="' + questionTextLimit + '">' + h(question.answer) +
     "</textarea></label></fieldset>";
 }
 
@@ -320,12 +353,16 @@ function updateQuestionFields() {
 function editBank(id) {
   const item = find("banks", id);
   questionDraft = item ? structuredClone(item.questions) : [newQuestion()];
+  const initialCode = item ? null : questionDraft[0].code;
   showDialog(item ? "Modifier la liste" : "Créer une liste", inputName(item?.name) +
     '<div class="bank-metadata"><label>Niveau de classe<input name="grade" maxlength="60" required list="bank-grades" value="' +
     h(item?.grade) + '" placeholder="Ex. Seconde"></label><label>Chapitre<input name="chapter" maxlength="100" required list="bank-chapters" value="' +
     h(item?.chapter) + '" placeholder="Ex. Fonctions affines"></label></div>' +
     '<datalist id="bank-grades">' + [...new Set(state.banks.map(bank => bank.grade).filter(Boolean))].map(grade => '<option value="' + h(grade) + '"></option>').join("") + '</datalist>' +
     '<datalist id="bank-chapters">' + [...new Set(state.banks.map(bank => bank.chapter).filter(Boolean))].map(chapter => '<option value="' + h(chapter) + '"></option>').join("") + '</datalist>' +
+    '<label>Importer des questions (CSV)<input type="file" id="question-csv" accept=".csv,text/csv,text/tab-separated-values" aria-describedby="question-csv-help"></label>' +
+    '<p class="field-help" id="question-csv-help">Colonnes dans l’ordre : Question, Réponse, Difficulté (Facile, Moyen ou Difficile).</p>' +
+    '<p class="csv-feedback" data-csv-feedback role="status"></p>' +
     '<div id="question-fields"></div>' + button("Ajouter une question", "add-question", "", "subtle", "plus"), "Enregistrer", fields => {
     const name = String(fields.get("name")).trim();
     const grade = String(fields.get("grade") || "").trim();
@@ -341,6 +378,15 @@ function editBank(id) {
     }, "Liste enregistrée.");
   });
   updateQuestionFields();
+  bindCsvImport(dialog.querySelector("#question-csv"), text => {
+    const questions = importQuestions(text);
+    questionDraft = readQuestions().filter(question =>
+      question.code !== initialCode || question.prompt.trim() || question.answer.trim() || question.level !== "easy");
+    const used = questionCodes();
+    questionDraft.push(...questions.map(question => ({ ...newQuestion(used), ...question })));
+    updateQuestionFields();
+    return plural(questions.length, "question ajoutée", "questions ajoutées") + ".";
+  });
 }
 
 function selectItems(label, field, items, selected) {
@@ -369,6 +415,29 @@ function sameSelection(a, b) {
   return a.length === b.length && a.every(id => b.includes(id));
 }
 
+function bindAbsencePicker(item, classes) {
+  const select = dialog.querySelector('select[name="classId"]');
+  const picker = dialog.querySelector("#absence-picker");
+  const choices = new Map();
+  if (item) choices.set(item.classId, new Set(item.players.flatMap((player, index) => player.absent ? [String(index)] : [])));
+  let classId = select.value;
+  function draw() {
+    const names = classId === item?.classId ? item.players.map(player => player.name) :
+      classes.find(klass => klass.id === classId)?.names || [];
+    picker.hidden = !names.length;
+    picker.innerHTML = names.length ? '<fieldset class="absence-choices"><legend>Élèves absents</legend>' +
+      '<div class="absence-options">' + names.map((name, index) => '<label><input type="checkbox" name="absent" value="' + index + '"' +
+        (choices.get(classId)?.has(String(index)) ? " checked" : "") + "><span>" + h(name) + "</span></label>").join("") +
+      "</div></fieldset>" : "";
+  }
+  select.onchange = () => {
+    choices.set(classId, new Set([...picker.querySelectorAll("input:checked")].map(input => input.value)));
+    classId = select.value;
+    draw();
+  };
+  draw();
+}
+
 function editGame(id) {
   const item = find("games", id);
   const renameOnly = item && item.status !== "ready";
@@ -382,7 +451,8 @@ function editGame(id) {
   const classes = item && !find("classes", item.classId)
     ? [...state.classes, { id: item.classId, name: item.className }]
     : state.classes;
-  const selectors = renameOnly ? "" : selectItems("Classe", "classId", classes, item?.classId) + bankChoices(item);
+  const selectors = renameOnly ? "" :
+    selectItems("Classe", "classId", classes, item?.classId) + '<div id="absence-picker" hidden></div>' + bankChoices(item);
 
   showDialog(item ? "Modifier la partie" : "Générer une partie", inputName(item?.name) + selectors,
     item ? "Enregistrer" : "Générer", async fields => {
@@ -401,16 +471,19 @@ function editGame(id) {
       const keepClass = existing?.classId === classId;
       const keepBanks = existing && sameSelection(bankIds, gameBankIds(existing));
       if (!keepClass && !klass) throw new Error("Sélectionnez une classe.");
+      if (!keepClass) ensureUnchanged(state, "classes", classes.find(candidate => candidate.id === classId));
       const banks = bankIds.map(bankId => find("banks", bankId));
       if (!keepBanks && banks.some(bank => !bank)) throw new Error("Décochez les listes supprimées pour modifier la sélection.");
       const questions = keepBanks ? existing.questions : banks.flatMap(bank => bank.questions);
       if (questions.length < 3) throw new Error("Sélectionnez des listes contenant au moins trois questions au total.");
       const bankNames = keepBanks ? (existing.bankNames || [existing.bankName]) : banks.map(bankLabel);
+      const absent = new Set(fields.getAll("absent"));
+      const players = keepClass ? existing.players : klass.names.map(name => ({ id: uuid(), name, health: maxHealth, hidden: false }));
       const game = {
         ...(existing || { id: uuid(), status: "ready" }), name, classId,
         bankIds: keepBanks ? gameBankIds(existing) : bankIds, bankNames, bankName: bankNames.join(" / "),
         className: keepClass ? existing.className : klass.name,
-        players: keepClass ? existing.players : klass.names.map(name => ({ id: uuid(), name, health: maxHealth, hidden: false })),
+        players: players.map((player, index) => ({ ...player, absent: absent.has(String(index)) })),
         questions,
         zones: keepBanks ? existing.zones : assignZones(questions),
       };
@@ -418,6 +491,7 @@ function editGame(id) {
       if (ok) location.hash = "#games/" + game.id;
       return ok;
     });
+  if (!renameOnly) bindAbsencePicker(item, classes);
 }
 
 function remove(group, id) {
@@ -443,6 +517,7 @@ function updatePlayer(action, playerId) {
     const game = next.games.find(item => item.id === gameId);
     const player = game?.players.find(item => item.id === playerId);
     if (!player || game.status !== "active") throw new Error("Reprenez la partie pour modifier cet élève.");
+    if (player.absent) throw new Error("Cet élève est absent.");
     if (action === "life-down") player.health = Math.max(0, player.health - 1);
     if (action === "life-up") player.health = Math.min(maxHealth, player.health + 1);
     if (action === "conceal" && player.health > 0) player.hidden = !player.hidden;
@@ -544,13 +619,16 @@ function renderProjection({ status, data }) {
     projectionText = fingerprint;
     projectionData = data;
     document.title = data.title + " · Projection";
-    const inPlay = data.players.filter(player => player.health > 0).length;
+    const present = data.players.filter(player => !player.absent);
+    const inPlay = present.filter(player => player.health > 0).length;
     app.innerHTML = '<main class="projection"><header class="projection-heading"><div class="projection-title"><span class="brand-mark">' + icon("bolt") +
-      '</span><h1>' + h(data.title) + '</h1></div><div class="projection-status"><span>' + inPlay + " / " + data.players.length + " en jeu</span>" +
+      '</span><h1>' + h(data.title) + '</h1></div><div class="projection-status"><span>' + inPlay + " / " + present.length + " en jeu</span>" +
       badge(data.status) + button("Plein écran", "fullscreen", "", "subtle screen-btn", "full") + '</div></header><div class="projection-grid">' +
-      data.players.map(player => '<article class="project-player' + (player.health === 0 ? " eliminated" : "") + (player.hidden ? " concealed" : "") + '">' +
-        '<div class="project-name">' + h(player.name) + (player.hidden ? '<span role="img" aria-label="Caché" class="conceal-icon">' + icon("hidden") + "</span>" : "") +
-        "</div>" + hearts(player) + "</article>").join("") + '</div><p class="projection-offline" hidden>Connexion interrompue. Reconnexion en cours…</p></main>';
+      data.players.map(player => '<article class="project-player' + (player.absent ? " absent" : player.health === 0 ? " eliminated" : "") +
+        (player.hidden && !player.absent ? " concealed" : "") + '"><div class="project-name">' + h(player.name) +
+        (player.hidden && !player.absent ? '<span role="img" aria-label="Caché" class="conceal-icon">' + icon("hidden") + "</span>" : "") +
+        "</div>" + (player.absent ? '<span class="projection-absent-label">Absent</span>' : hearts(player)) +
+        "</article>").join("") + '</div><p class="projection-offline" hidden>Connexion interrompue. Reconnexion en cours…</p></main>';
     fitProjection();
   }
   app.querySelector(".projection-offline").hidden = true;

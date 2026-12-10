@@ -6,6 +6,7 @@ export const zones = [
 ];
 export const statuses = { ready: "À démarrer", active: "En cours", paused: "En pause", finished: "Terminée" };
 export const maxHealth = 3;
+export const questionTextLimit = 2500;
 
 function shuffle(values) {
   const result = [...values];
@@ -34,12 +35,21 @@ function parseRows(text, separator) {
   let row = [];
   let field = "";
   let quoted = false;
+  let line = 1;
+  let rowLine = line;
   function endField() {
     row.push(field.trim());
     field = "";
   }
+  function endRow() {
+    endField();
+    if (row.some(Boolean)) rows.push({ fields: row, line: rowLine });
+    row = [];
+  }
+  text = text.replace(/\r\n?/g, "\n");
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
+    if (c === "\n") line++;
     if (c === '"' && (quoted || !field.trim())) {
       if (quoted && text[i + 1] === '"') {
         field += '"';
@@ -49,28 +59,29 @@ function parseRows(text, separator) {
       }
     } else if (!quoted && c === separator) {
       endField();
-    } else if (!quoted && (c === "\r" || c === "\n")) {
-      if (c === "\r" && text[i + 1] === "\n") i++;
-      endField();
-      if (row.some(Boolean)) rows.push(row);
-      row = [];
+    } else if (!quoted && c === "\n") {
+      endRow();
+      rowLine = line;
     } else {
       field += c;
     }
   }
-  if (quoted) throw new Error("Un champ du CSV est resté entre guillemets.");
-  endField();
-  if (row.some(Boolean)) rows.push(row);
+  if (quoted) throw new Error("Ligne " + rowLine + " du CSV : un champ entre guillemets n’est pas fermé.");
+  endRow();
   return rows;
 }
 
+const separators = [";", "\t", ","];
+const labelKey = value => value.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+const firstCsvRow = text => text.replace(/"(?:[^"]|"")*"/g, "").trimStart().split(/\r\n?|\n/, 1)[0];
+
 export function importNames(text) {
   const cleaned = text.replace(/^\uFEFF/, "");
-  const firstLine = cleaned.trimStart().split(/\r?\n/, 1)[0].replace(/"(?:[^"]|"")*"/g, "");
-  const separator = [";", "\t", ","].find(value => firstLine.includes(value)) || ";";
-  const [first, ...rest] = parseRows(cleaned, separator);
+  const firstLine = firstCsvRow(cleaned);
+  const separator = separators.find(value => firstLine.includes(value)) || ";";
+  const [first, ...rest] = parseRows(cleaned, separator).map(row => row.fields);
   if (!first) return [];
-  const labels = first.map(value => value.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[^a-z]/g, ""));
+  const labels = first.map(value => labelKey(value).replace(/[^a-z]/g, ""));
   const given = labels.findIndex(value => ["prenom", "prenoms", "firstname"].includes(value));
   const family = labels.findIndex(value => ["nom", "nomdefamille", "lastname"].includes(value));
   const full = labels.findIndex(value => ["nomcomplet", "nometprenom", "prenometnom", "nomprenom", "prenomnom", "eleve", "eleves", "fullname"].includes(value));
@@ -80,4 +91,31 @@ export function importNames(text) {
   }
   if (first.length > 2) throw new Error("Ajoutez une colonne « Nom complet » ou deux colonnes « Nom » et « Prénom ».");
   return [first, ...rest].map(row => row.filter(Boolean).join(" ")).filter(Boolean);
+}
+
+export function importQuestions(text) {
+  const cleaned = text.replace(/^\uFEFF/, "");
+  const firstLine = firstCsvRow(cleaned);
+  const candidates = separators.filter(separator => firstLine.split(separator).length === 3);
+  const difficulty = new Map(Object.entries(levels).map(([key, label]) => [labelKey(label), key]));
+  difficulty.set("moyenne", "medium");
+  const choices = candidates.length ? candidates : [separators.find(separator => firstLine.includes(separator)) || ";"];
+  const formats = choices.map(separator => parseRows(cleaned, separator));
+  const rows = formats.find(([first]) => first && (labelKey(first.fields[2] || "") === "difficulte" ||
+    difficulty.has(labelKey(first.fields[2] || "")))) || formats[0];
+  const headings = ["question", "reponse", "difficulte"];
+  if (rows[0]?.fields.length === 3 && rows[0].fields.every((field, index) => labelKey(field) === headings[index])) rows.shift();
+  if (!rows.length) throw new Error("Le CSV ne contient aucune question.");
+  return rows.map(({ fields, line }) => {
+    const [prompt, answer, difficultyLabel] = fields;
+    const error = message => new Error("Ligne " + line + " du CSV : " + message);
+    if (fields.length !== 3) throw error("trois colonnes sont attendues, dans l’ordre Question, Réponse, Difficulté.");
+    if (!prompt || !answer) throw error("la question et la réponse sont obligatoires.");
+    if (prompt.length > questionTextLimit || answer.length > questionTextLimit) {
+      throw error("la question et la réponse sont limitées à " + questionTextLimit + " caractères chacune.");
+    }
+    const level = difficulty.get(labelKey(difficultyLabel));
+    if (!level) throw error("la difficulté doit être Facile, Moyen ou Difficile.");
+    return { prompt, answer, level };
+  });
 }
