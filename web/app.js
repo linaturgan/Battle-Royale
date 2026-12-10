@@ -1,5 +1,5 @@
 import {
-  answerBlockDuration, answerGroups, answerTurn, assignZones, canAnswer, defaultHideMinutes, defaultQuestionCounts,
+  answerBlockDuration, answerGroups, answerRestriction, answerTurn, assignZones, defaultHideMinutes, defaultQuestionCounts,
   detectChapterNumber, gameTime, gradeCode, importNames, importQuestions, isPlayerBlocked,
   isPlayerHidden, levels, maxHealth, numberQuestions, playerAvatars, questionSections, questionTextLimit,
   resurrectionQuestionCount, statuses, studentOrder, zones,
@@ -199,25 +199,23 @@ function countdown(until, time) {
   return Number.isFinite(until) ? '<span class="game-countdown" data-countdown-until="' + until + '">' + countdownText(until, time) + '</span>' : "";
 }
 
-function groupBadge(group) {
-  return group ? '<span class="answer-group group-' + group + '" aria-label="Groupe ' + group + '">' + group + '</span>' : "";
-}
-
 function turnBanner(turn, time) {
   return '<div class="turn-banner turn-' + turn.key + '"><span>' + turn.label + '</span>' + countdown(turn.endsAt, time) + '</div>';
 }
 
-function playerRow(player, { active, avatar, allowed, group, time }) {
+function playerRow(player, { active, avatar, restriction, time }) {
+  const allowed = active && !restriction;
   const status = player.absent ? '<span class="badge">Absent</span>' :
     player.health === 0 ? '<span class="badge">Éliminé</span>' :
     player.hidden ? '<span class="badge hidden-label">' + icon("hidden") + "Caché" + countdown(player.hiddenUntil, time) + "</span>" : "";
-  const blocked = player.blocked ? '<span class="badge blocked-label">' + icon("close") + "Bloqué" + countdown(player.blockedUntil, time) + "</span>" : "";
+  const blocked = player.blocked ? '<span class="badge blocked-label">' + icon("close") + "Bloqué" + countdown(player.blockedUntil, time) + "</span>" :
+    restriction ? '<span class="badge blocked-label">' + icon("close") + "Attend son tour" + countdown(restriction.until, time) + "</span>" : "";
   const style = player.absent ? "absent" : player.health === 0 ? "eliminated" : "";
   const detail = '<div class="row-text player-identity"><span class="' + style + '">' + avatarIcon(avatar) + '</span>' +
-    '<div class="row-name"><span class="' + style + '">' + h(player.name) + '</span>' + groupBadge(group) + status + blocked + '</div></div>';
+    '<div class="row-name"><span class="' + style + '">' + h(player.name) + '</span>' + status + blocked + '</div></div>';
   if (player.absent) return "<li>" + detail + "</li>";
   const wrongAnswer = '<button type="button" class="btn wrong-answer" data-action="wrong" data-id="' + player.id +
-    '" aria-label="Mauvaise réponse de ' + h(player.name) + '"' + (allowed ? "" : " disabled") + '>' + icon("close") + 'Erreur</button>';
+    '" aria-label="Mauvaise réponse de ' + h(player.name) + '"' + (active && !player.blocked ? "" : " disabled") + '>' + icon("close") + 'Erreur</button>';
   if (player.health === 0) return "<li>" + detail + '<div class="row-actions player-actions">' +
     wrongAnswer + (active ? '<button type="button" class="btn resurrect-button" data-action="resurrect" data-id="' + player.id + '"' +
       (allowed ? "" : " disabled") + '>A ressuscité</button>' : "") + hearts(player) + "</div></li>";
@@ -243,7 +241,7 @@ function correctionPage(game) {
 function gamePage(game, view, now) {
   const time = gameTime(game, now);
   const turn = answerTurn(game, now);
-  const groups = answerGroups(game.players);
+  const groups = turn.endsAt ? answerGroups(game.players) : new Map();
   const active = game.status === "active";
   const next = { ready: ["Démarrer la partie", "active"], active: ["Mettre en pause", "paused"], paused: ["Reprendre la partie", "active"] }[game.status];
   const statusButton = next ? button(next[0], "status-" + next[1], game.id, "primary", next[1] === "active" ? "play" : "") : "";
@@ -272,7 +270,7 @@ function gamePage(game, view, now) {
       const player = game.players[index];
       const group = groups.get(player.id);
       return playerRow({ ...player, hidden: isPlayerHidden(player, game, now), blocked: isPlayerBlocked(player, game, now) },
-        { active, avatar: player.avatar || avatars[index], allowed: canAnswer(player, game, turn, group, now), group: turn.endsAt ? group : null, time });
+        { active, avatar: player.avatar || avatars[index], restriction: answerRestriction(player, game, group, now), time });
     }).join("") + "</ul></section>";
 }
 
@@ -516,6 +514,8 @@ function gameSettings(item) {
       '<input type="number" min="0" step="1" required name="zone-' + index + '" value="' + counts[index] + '"></label>').join("") +
     '<label>Cachette (minutes)<input type="number" min="0.01" step="any" name="hideMinutes" required value="' +
     h(item?.hideMinutes ?? defaultHideMinutes) + '"></label></div>' +
+    '<label class="progressive-option"><input type="checkbox" name="progressiveStart"' + (item?.progressiveStart !== false ? " checked" : "") +
+    '><span>Démarrage progressif <small class="field-help">Tours de parole pendant les cinq premières minutes</small></span></label>' +
     '<p class="field-help">Ressusciter comprend 3 questions : 1 moyenne et 2 difficiles.</p>' +
     '<p id="question-total" class="field-help" role="status"></p></fieldset>';
 }
@@ -592,6 +592,7 @@ function editGame(id) {
       const bankIds = fields.getAll("bankIds");
       const counts = defaultQuestionCounts.map((_, index) => Number(fields.get("zone-" + index)));
       const hideMinutes = Number(fields.get("hideMinutes"));
+      const progressiveStart = fields.has("progressiveStart");
       if (counts.some(count => !Number.isSafeInteger(count) || count < 0)) throw new Error("Indiquez un nombre entier de questions pour chaque action.");
       if (!Number.isFinite(hideMinutes * 60_000) || hideMinutes <= 0) throw new Error("Indiquez une durée de cachette supérieure à zéro.");
       const klass = find("classes", classId);
@@ -616,7 +617,7 @@ function editGame(id) {
         bankIds: keepBanks ? gameBankIds(existing) : bankIds, bankNames, bankName: bankNames.join(" / "),
         className: keepClass ? existing.className : klass.name,
         players: players.map((player, index) => ({ ...player, absent: absent.has(String(index)), avatar: player.avatar || avatars[index] })),
-        questions, hideMinutes,
+        questions, hideMinutes, progressiveStart,
         zones: assigned,
       };
       if (!keepQuestions) checkPupilSheet(game);
@@ -674,15 +675,15 @@ function updatePlayer(action, playerId) {
     if (player.absent) throw new Error("Cet élève est absent.");
     const now = Date.now();
     const revealing = action === "conceal" && isPlayerHidden(player, game, now);
-    if (action !== "life-down" && !revealing) {
-      const turn = answerTurn(game, now);
-      const group = answerGroups(game.players).get(playerId);
-      if (isPlayerBlocked(player, game, now)) throw new Error("Cet élève est encore bloqué.");
-      if (!canAnswer(player, game, turn, group, now)) throw new Error("Ce n’est pas encore le tour de cet élève.");
-    }
     if (action === "wrong") {
+      if (isPlayerBlocked(player, game, now)) throw new Error("Cet élève est encore bloqué.");
       player.blockedUntil = now + answerBlockDuration;
       return;
+    }
+    if (action !== "life-down" && !revealing) {
+      const group = answerTurn(game, now).endsAt ? answerGroups(game.players).get(playerId) : null;
+      if (isPlayerBlocked(player, game, now)) throw new Error("Cet élève est encore bloqué.");
+      if (answerRestriction(player, game, group, now)) throw new Error("Ce n’est pas encore le tour de cet élève.");
     }
     if (action === "resurrect") {
       if (player.health !== 0) throw new Error("Cet élève est déjà en jeu.");
@@ -716,8 +717,9 @@ function showRules(game) {
     '</span><div><h2 id="dialog-title">Règles du jeu</h2><p>' + h(game.name) +
     '</p></div><button class="icon-button" type="button" aria-label="Fermer">' + icon("close") + '</button></div>' +
     '<div class="rules-body"><p>Tu commences avec trois cœurs. Choisis une action sur ta fiche, réponds à une question et donne son code au professeur.</p>' +
-    '<section class="rules-turns"><h3>Tours de parole</h3>' +
-    '<p>La première minute est réservée à la lecture. Le groupe A répond pendant les deux minutes suivantes, puis le groupe B pendant deux minutes. Ensuite, tout le monde peut répondre.</p>' +
+    '<section class="rules-turns"><h3>Tours de parole</h3><p>' + (game.progressiveStart === false
+      ? "Tout le monde peut répondre dès le départ."
+      : "La première minute est réservée à la lecture. Une moitié de la classe répond pendant deux minutes, puis l’autre pendant deux minutes. Ensuite, tout le monde peut répondre. La croix rouge indique quand attendre.") + '</p>' +
     '<p>Une mauvaise réponse te bloque pendant une minute de jeu.</p></section>' +
     '<div class="rules-grid">' + rules.map(([symbol, text], index) => game.zones[index]?.length ? '<section style="--rule-color:' + zones[index].color +
       '"><h3>' + icon(symbol) + h(zones[index].title) + '</h3><p>' + h(text) + '</p></section>' : "").join("") +
@@ -827,14 +829,15 @@ function projectionMarker(label, symbol, css, until, time) {
     icon(symbol) + '</span>' + countdown(until, time) + '</span>';
 }
 
-function projectionPlayer(player, avatar, gameStatus, group, time) {
+function projectionPlayer(player, avatar, gameStatus, time) {
   const concealed = player.hidden && !player.absent;
   const eliminated = !player.absent && player.health === 0;
   const stateClass = player.absent ? " absent" : eliminated ? " eliminated" : concealed ? " concealed" : "";
   return '<article class="project-player' + stateClass + '" data-tone="' + h(avatar.tone) + '">' +
-    '<div class="project-name">' + h(player.name) + groupBadge(group) + '</div><div class="project-avatar">' + avatarIcon(avatar) +
+    '<div class="project-name">' + h(player.name) + '</div><div class="project-avatar">' + avatarIcon(avatar) +
     (concealed ? projectionMarker("Caché", "hidden", "conceal-icon", player.hiddenUntil, time) : "") +
-    (player.blocked ? projectionMarker("Bloqué", "close", "blocked-icon", player.blockedUntil, time) : "") +
+    (player.restriction ? projectionMarker(player.restriction.reason === "waiting" ? "Attend son tour" : "Bloqué",
+      "close", "blocked-icon", player.restriction.until, time) : "") +
     (eliminated && gameStatus !== "finished" ? '<span class="resurrection-ribbon">Tente de<br>ressusciter</span>' : '') +
     (player.absent ? "" : hearts(player)) + '</div>' +
     (player.absent ? '<span class="projection-absent-label">Absent</span>' : "") + '</article>';
@@ -859,8 +862,9 @@ function renderProjection({ status, data }, fresh = true) {
   const now = Date.now();
   const time = gameTime(data, now);
   const turn = answerTurn(data, now);
+  const groups = turn.endsAt ? answerGroups(data.players) : new Map();
   const displayedPlayers = data.players.map(player =>
-    ({ ...player, hidden: isPlayerHidden(player, data, now), blocked: isPlayerBlocked(player, data, now) }));
+    ({ ...player, hidden: isPlayerHidden(player, data, now), restriction: answerRestriction(player, data, groups.get(player.id), now) }));
   const fingerprint = JSON.stringify({ ...data, players: displayedPlayers, turn: turn.key });
   if (fingerprint !== projectionText) {
     projectionText = fingerprint;
@@ -869,13 +873,12 @@ function renderProjection({ status, data }, fresh = true) {
     const present = data.players.filter(player => !player.absent);
     const inPlay = present.filter(player => player.health > 0).length;
     const avatars = playerAvatars(data.players.length, projectionId);
-    const groups = turn.endsAt ? answerGroups(data.players) : new Map();
     app.innerHTML = '<main class="projection"><header class="projection-heading"><div class="projection-title"><span class="brand-mark">' + icon("bolt") +
       '</span><h1>' + h(data.title) + '</h1></div>' + turnBanner(turn, time) +
       '<div class="projection-status"><span>' + inPlay + " / " + present.length + " en jeu</span>" +
       badge(data.status) + button("Plein écran", "fullscreen", "", "subtle screen-btn", "full") +
       '</div></header><div class="projection-arena"><aside class="arena-objective"><div><span>Objectif</span><strong>Rester le dernier en jeu</strong></div></aside>' +
-      displayedPlayers.map((player, index) => projectionPlayer(player, player.avatar || avatars[index], data.status, groups.get(player.id), time)).join("") +
+      displayedPlayers.map((player, index) => projectionPlayer(player, player.avatar || avatars[index], data.status, time)).join("") +
       '</div><p class="projection-offline" hidden>Connexion interrompue. Reconnexion en cours…</p></main>';
     fitProjection();
   }

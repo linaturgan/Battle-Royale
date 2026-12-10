@@ -9,6 +9,9 @@ export const defaultQuestionCounts = [15, 6, 10];
 export const resurrectionQuestionCount = 3;
 export const defaultHideMinutes = 3;
 export const answerBlockDuration = 60_000;
+const readingDuration = 60_000;
+const firstTurnEnd = 180_000;
+const progressiveEnd = 300_000;
 export const statuses = { ready: "À démarrer", active: "En cours", paused: "En pause", finished: "Terminée" };
 export const maxHealth = 3;
 export const questionTextLimit = 2500;
@@ -96,13 +99,14 @@ export function isPlayerBlocked(player, game, now = Date.now()) {
 }
 
 export function answerTurn(game, now = Date.now()) {
-  if (game.status === "ready") return { key: "ready", label: "Tours de parole au démarrage" };
+  if (game.status === "ready") return { key: "ready", label: game.progressiveStart === false
+    ? "Tout le monde répond dès le départ" : "Démarrage progressif" };
   if (game.status === "finished") return { key: "finished", label: "Partie terminée" };
-  if (game.playStartedAt) {
+  if (game.progressiveStart !== false && game.playStartedAt) {
     const elapsed = gameTime(game, now) - game.playStartedAt;
-    if (elapsed < 60_000) return { key: "reading", label: "Lecture · Personne ne répond", endsAt: game.playStartedAt + 60_000 };
-    if (elapsed < 180_000) return { key: "A", group: "A", label: "Groupe A · À vous de répondre", endsAt: game.playStartedAt + 180_000 };
-    if (elapsed < 300_000) return { key: "B", group: "B", label: "Groupe B · À vous de répondre", endsAt: game.playStartedAt + 300_000 };
+    if (elapsed < readingDuration) return { key: "reading", label: "Lecture · Personne ne répond", endsAt: game.playStartedAt + readingDuration };
+    if (elapsed < firstTurnEnd) return { key: "A", label: "Première moitié · À vous de répondre", endsAt: game.playStartedAt + firstTurnEnd };
+    if (elapsed < progressiveEnd) return { key: "B", label: "Seconde moitié · À vous de répondre", endsAt: game.playStartedAt + progressiveEnd };
   }
   return { key: "all", label: "Tout le monde peut répondre" };
 }
@@ -114,9 +118,21 @@ export function answerGroups(players) {
     [present[index].id, rank < midpoint ? "A" : "B"]));
 }
 
-export function canAnswer(player, game, turn, group, now = Date.now()) {
-  return game.status === "active" && !player.absent && !isPlayerBlocked(player, game, now) &&
-    (turn.key === "all" || Boolean(turn.group && turn.group === group));
+export function answerRestriction(player, game, group, now = Date.now()) {
+  if (player.absent || !["active", "paused"].includes(game.status)) return null;
+  const time = gameTime(game, now);
+  const penaltyEnd = Math.max(time, player.blockedUntil || 0);
+  let until = penaltyEnd;
+  if (game.progressiveStart !== false && game.playStartedAt && group) {
+    const start = game.playStartedAt;
+    if (group === "A") {
+      until = Math.max(until, start + readingDuration);
+      if (until >= start + firstTurnEnd) until = Math.max(until, start + progressiveEnd);
+    } else {
+      until = Math.max(until, start + firstTurnEnd);
+    }
+  }
+  return until > time ? { until, reason: until > penaltyEnd ? "waiting" : "blocked" } : null;
 }
 
 function parseRows(text, separator) {
