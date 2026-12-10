@@ -30,18 +30,21 @@ function shuffle(values, random = Math.random) {
   return result;
 }
 
-export function playerAvatars(count, gameId) {
-  // The random game ID seeds the same draw on the teacher's device and the projector.
+export function seededRandom(key) {
   let seed = 2166136261;
-  for (const character of gameId) seed = Math.imul(seed ^ character.charCodeAt(0), 16777619);
+  for (const character of key) seed = Math.imul(seed ^ character.charCodeAt(0), 16777619);
   if (!seed) seed = 1;
-  function random() {
+  return () => {
     seed ^= seed << 13;
     seed ^= seed >>> 17;
     seed ^= seed << 5;
     return (seed >>> 0) / 4294967296;
-  }
-  const draw = shuffle(avatars, random);
+  };
+}
+
+export function playerAvatars(count, gameId) {
+  // The random game ID seeds the same draw on the teacher's device and the projector.
+  const draw = shuffle(avatars, seededRandom(gameId));
   return Array.from({ length: count }, (_, index) => draw[index % draw.length]);
 }
 

@@ -148,17 +148,20 @@ input[type=file]::file-selector-button { color: var(--text); padding: 5px 8px; b
 .projection-heading { justify-content: space-between; }
 .projection-title h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(1rem, 3vw, 2.8rem); line-height: 1.1; letter-spacing: -.035em; }
 .projection-status { flex: none; }
-.projection-grid { display: grid; place-content: center; gap: 8px; grid-template-columns: repeat(var(--columns, 4), minmax(0, 248px)); grid-template-rows: repeat(var(--rows, 3), minmax(0, 224px)); min-width: 0; min-height: 0; }
-.project-player { min-width: 0; min-height: 0; overflow: hidden; display: grid; place-content: center; justify-items: center; gap: .24em; background: radial-gradient(ellipse at 50% 0, var(--avatar-wash), #1a2437 90%); border: 1px solid var(--avatar-line); border-radius: 13px; font-size: var(--player-font, 20px); line-height: 1.06; padding: .18em .25em; }
-.project-player.concealed { border-color: #b7a3f1; }
-.project-player.absent { border-style: dashed; }
-.projection-absent-label { color: var(--muted); font-size: .73em; }
-.project-avatar { position: relative; }
-.project-avatar .avatar-icon { width: 1.3em; height: 1.22em; font-size: 2.45em; background: #1118274d; }
-.project-name { max-width: 100%; text-align: center; font-weight: 750; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.project-player .hearts { margin: 0; gap: .12em; font-size: .88em; }
+.projection-arena { position: relative; isolation: isolate; min-width: 0; min-height: 0; overflow: hidden; border-radius: 17px; background: radial-gradient(ellipse at center, #303054, #141c36 65%); }
+.projection-arena::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(#10172b38, #10172b38), url("./arene-carte.webp") center / cover no-repeat; }
+.arena-objective { position: absolute; inset: 50% auto auto 50%; width: var(--objective-width, 180px); height: var(--objective-height, 124px); transform: translate(-50%, -50%); display: grid; align-items: end; justify-items: center; text-align: center; pointer-events: none; }
+.arena-objective > div { max-width: 100%; padding: 5px 9px; color: #fff1d2; background: #211a2be8; border: 1px solid #d6a957; border-radius: 8px; box-shadow: 0 4px 18px #131022d9; }
+.arena-objective span { display: block; color: #ffce84; font-size: clamp(.55rem, 1vw, .7rem); font-weight: 800; letter-spacing: .085em; text-transform: uppercase; }
+.arena-objective strong { display: block; font-size: clamp(.68rem, 1.35vw, .96rem); line-height: 1.19; }
+.project-player { position: absolute; left: var(--position-x, 50%); top: var(--position-y, 50%); width: var(--player-width, 110px); transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: .21em; font-size: var(--player-font, 18px); line-height: 1.08; }
+.projection-absent-label { color: #e2e8f4; font-size: .75em; text-shadow: 0 2px 4px #070d1d; }
+.project-avatar { position: relative; padding-inline: .2em; }
+.project-avatar .avatar-icon { width: 1.23em; height: 1.13em; font-size: 2.55em; border: 0; border-radius: 0; background: none; filter: drop-shadow(0 .09em .08em #080d22d9); }
+.project-name { width: 100%; padding: .04em .07em; text-align: center; font-weight: 750; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-shadow: 0 1px 3px #070d1d, 0 1px 6px #070d1d; }
+.project-player .hearts { margin: 0; gap: .12em; font-size: .88em; filter: drop-shadow(0 1px 2px #070d1d); }
 .conceal-icon { position: absolute; top: 0; right: 0; transform: translate(35%, -20%); display: grid; place-items: center; width: 1.55em; height: 1.55em; border: max(1px, .085em) solid #fff; border-radius: 50%; color: #fff; background: #574581; }
-.project-player:has(.resurrection-ribbon) { opacity: 1; background: #1b2435; }
+.project-player:has(.resurrection-ribbon) { opacity: 1; }
 .project-player:has(.resurrection-ribbon) :is(.avatar-icon, .project-name, .hearts) { opacity: .46; }
 .resurrection-ribbon { position: absolute; top: 55%; left: 50%; width: max-content; transform: translate(-50%, -50%) rotate(-7deg); padding: .25em .34em; font-weight: 850; font-size: .72em; line-height: 1.04; text-align: center; color: #372109; background: #ffce92; border-radius: .24em; box-shadow: 0 2px 6px #101624a8; }
 .projection-offline { position: fixed; inset: auto 0 0; background: #643847; color: white; text-align: center; }

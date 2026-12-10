@@ -4,6 +4,7 @@ import {
   resurrectionQuestionCount, statuses, zones,
 } from "./domain.js";
 import { checkPupilSheet, downloadPdf } from "./pdf.js";
+import { arenaLayout } from "./arena.js";
 
 const app = document.querySelector("#app");
 const dialog = document.querySelector("#dialog");
@@ -709,24 +710,19 @@ function scheduleHiddenExpiry(game, redraw) {
 }
 
 function fitProjection() {
-  const grid = document.querySelector(".projection-grid");
-  if (!grid || !projectionData?.players.length) return;
-  const count = projectionData.players.length;
-  const gap = 8;
-  const width = grid.clientWidth;
-  const height = grid.clientHeight;
-  const longestName = Math.max(...projectionData.players.map(player => Math.min(42, player.name.length)));
-  let best = { columns: 1, rows: count, size: 0 };
-  for (let columns = 1; columns <= count; columns++) {
-    const rows = Math.ceil(count / columns);
-    const cellWidth = Math.min(248, (width - gap * (columns - 1)) / columns);
-    const cellHeight = Math.min(224, (height - gap * (rows - 1)) / rows);
-    const size = Math.min((cellWidth - 12) / Math.max(4.8, longestName * .37), (cellHeight - 6) / 7.05);
-    if (size > best.size) best = { columns, rows, size };
+  const arena = document.querySelector(".projection-arena");
+  if (!arena || !projectionData) return;
+  const layout = arenaLayout(arena.clientWidth, arena.clientHeight, projectionData.players.map(player => player.name), projectionId);
+  arena.style.setProperty("--objective-width", layout.objective.width + "px");
+  arena.style.setProperty("--objective-height", layout.objective.height + "px");
+  if (!layout.spots.length) return;
+  arena.style.setProperty("--player-font", layout.fontSize + "px");
+  arena.style.setProperty("--player-width", layout.tokenWidth + "px");
+  for (const [index, player] of [...arena.querySelectorAll(".project-player")].entries()) {
+    const spot = layout.spots[index];
+    player.style.setProperty("--position-x", spot.x + "px");
+    player.style.setProperty("--position-y", spot.y + "px");
   }
-  grid.style.setProperty("--columns", best.columns);
-  grid.style.setProperty("--rows", best.rows);
-  grid.style.setProperty("--player-font", Math.max(1, best.size) + "px");
 }
 
 function projectionPlayer(player, avatar, gameStatus) {
@@ -768,7 +764,8 @@ function renderProjection({ status, data }) {
     const avatars = playerAvatars(data.players.length, projectionId);
     app.innerHTML = '<main class="projection"><header class="projection-heading"><div class="projection-title"><span class="brand-mark">' + icon("bolt") +
       '</span><h1>' + h(data.title) + '</h1></div><div class="projection-status"><span>' + inPlay + " / " + present.length + " en jeu</span>" +
-      badge(data.status) + button("Plein écran", "fullscreen", "", "subtle screen-btn", "full") + '</div></header><div class="projection-grid">' +
+      badge(data.status) + button("Plein écran", "fullscreen", "", "subtle screen-btn", "full") +
+      '</div></header><div class="projection-arena"><aside class="arena-objective"><div><span>Objectif</span><strong>Rester le dernier en jeu</strong></div></aside>' +
       displayedPlayers.map((player, index) => projectionPlayer(player, player.avatar || avatars[index], data.status)).join("") +
       '</div><p class="projection-offline" hidden>Connexion interrompue. Reconnexion en cours…</p></main>';
     fitProjection();
