@@ -1,9 +1,13 @@
 export const levels = { easy: "Facile", medium: "Moyen", hard: "Difficile" };
 export const zones = [
-  { title: "Attaquer", color: "#ac481c" },
-  { title: "Se cacher", color: "#3d55a0" },
-  { title: "Se soigner", color: "#227256" },
+  { title: "Attaquer", color: "#9b411f", tint: "#fceee4" },
+  { title: "Se cacher", color: "#3b5295", tint: "#ecf0fc" },
+  { title: "Se soigner", color: "#21684f", tint: "#e7f5ee" },
+  { title: "Ressusciter", color: "#6b419e", tint: "#f2ebfa" },
 ];
+export const defaultQuestionCounts = [15, 6, 10];
+export const resurrectionQuestionCount = 3;
+export const defaultHideMinutes = 3;
 export const statuses = { ready: "À démarrer", active: "En cours", paused: "En pause", finished: "Terminée" };
 export const maxHealth = 3;
 export const questionTextLimit = 2500;
@@ -41,17 +45,43 @@ export function playerAvatars(count, gameId) {
   return Array.from({ length: count }, (_, index) => draw[index % draw.length]);
 }
 
-export function assignZones(questions) {
-  const groups = zones.map(() => []);
-  const order = shuffle([0, 1, 2]);
-  let cursor = 0;
-  for (const level of Object.keys(levels)) {
-    for (const question of shuffle(questions.filter(question => question.level === level))) {
-      groups[order[cursor % zones.length]].push(question.code);
-      cursor++;
+export function assignZones(questions, counts = defaultQuestionCounts) {
+  const keys = Object.keys(levels);
+  const pools = Object.fromEntries(keys.map(level => [level, shuffle(questions.filter(question => question.level === level))]));
+  const total = counts.reduce((sum, count) => sum + count, resurrectionQuestionCount);
+  if (pools.medium.length < 1 || pools.hard.length < 2) {
+    throw new Error("Pour Ressusciter, sélectionnez des listes contenant au moins une question moyenne et deux difficiles.");
+  }
+  if (questions.length < total) {
+    throw new Error("Il faut " + total + " questions distinctes avec ces réglages. La sélection en contient " + questions.length + ".");
+  }
+  const resurrection = [pools.medium.pop(), pools.hard.pop(), pools.hard.pop()];
+  const groups = counts.map(() => []);
+  const used = counts.map(() => ({ easy: 0, medium: 0, hard: 0 }));
+  const order = shuffle(counts.map((_, index) => index));
+  for (let round = 0; round < Math.max(...counts); round++) {
+    for (const index of order) {
+      if (round >= counts[index]) continue;
+      const available = shuffle(keys.filter(level => pools[level].length));
+      const level = available.reduce((best, candidate) => used[index][candidate] < used[index][best] ? candidate : best);
+      groups[index].push(pools[level].pop());
+      used[index][level]++;
     }
   }
-  return groups.map(group => shuffle(group));
+  return [...groups.map(group => shuffle(group)), resurrection].map(group => group.map(question => question.code));
+}
+
+export function questionSections(game) {
+  const byCode = new Map(game.questions.map(question => [question.code, question]));
+  return zones.map((zone, index) => ({
+    ...zone,
+    questions: (game.zones[index] || []).map(code => byCode.get(code)).filter(Boolean),
+  })).filter(section => section.questions.length);
+}
+
+export function isPlayerHidden(player, game, now = Date.now()) {
+  const gameTime = game.clockStoppedAt || now;
+  return Boolean(!player.absent && player.health > 0 && player.hidden && (!player.hiddenUntil || player.hiddenUntil > gameTime));
 }
 
 function parseRows(text, separator) {

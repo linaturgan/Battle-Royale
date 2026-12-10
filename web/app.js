@@ -1,8 +1,9 @@
 import {
-  assignZones, detectChapterNumber, gradeCode, importNames, importQuestions, levels, maxHealth,
-  numberQuestions, playerAvatars, questionTextLimit, statuses,
+  assignZones, defaultHideMinutes, defaultQuestionCounts, detectChapterNumber, gradeCode, importNames, importQuestions,
+  isPlayerHidden, levels, maxHealth, numberQuestions, playerAvatars, questionSections, questionTextLimit,
+  resurrectionQuestionCount, statuses, zones,
 } from "./domain.js";
-import { downloadPdf } from "./pdf.js";
+import { checkPupilSheet, downloadPdf } from "./pdf.js";
 
 const app = document.querySelector("#app");
 const dialog = document.querySelector("#dialog");
@@ -53,6 +54,8 @@ let questionDraft = [];
 let firebase;
 let activeSession = 0;
 let unsubscribe = () => {};
+let hiddenTimer;
+const gameViewScroll = new Map();
 
 function toast(message, error = false) {
   const dialogNotice = dialog.querySelector(".dialog-notice");
@@ -75,8 +78,8 @@ async function request(path, options) {
 }
 
 function route() {
-  const [tab, id] = location.hash.slice(1).split("/");
-  return { tab: tabs.some(([code]) => tab === code) ? tab : "home", id };
+  const [tab, id, view] = location.hash.slice(1).split("/");
+  return { tab: tabs.some(([code]) => tab === code) ? tab : "home", id, view };
 }
 
 function find(group, id) { return state[group].find(item => item.id === id); }
@@ -188,6 +191,8 @@ function playerRow(player, active, avatar) {
   const detail = '<div class="row-text player-identity ' + style + '">' + avatarIcon(avatar) +
     '<div class="row-name">' + h(player.name) + status + '</div></div>';
   if (player.absent) return "<li>" + detail + "</li>";
+  if (player.health === 0) return "<li>" + detail + '<div class="row-actions player-actions">' +
+    (active ? button("A ressuscité", "resurrect", player.id, "resurrect-button") : "") + hearts(player) + "</div></li>";
   return "<li>" + detail + '<div class="row-actions player-actions">' + hearts(player) +
     '<button class="btn control" type="button" data-action="life-down" data-id="' + player.id + '" aria-label="Retirer un point à ' + h(player.name) + '"' +
     (!active || player.health === 0 ? " disabled" : "") + '>−</button><button class="btn control" type="button" data-action="life-up" data-id="' + player.id +
@@ -197,7 +202,17 @@ function playerRow(player, active, avatar) {
     ">" + icon(player.hidden ? "hidden" : "eye") + "<span>" + (player.hidden ? "Révéler" : "Cacher") + "</span></button></div></li>";
 }
 
-function gamePage(game) {
+function correctionPage(game) {
+  return '<section class="panel"><div class="panel-heading"><h2>Corrigé prof</h2>' +
+    button("Télécharger le corrigé (PDF)", "answers", game.id, "outline", "download") +
+    '</div><div class="correction-sections">' + questionSections(game).map(section =>
+      '<section class="correction-section"><h3>' + section.title + '</h3><dl>' + [...section.questions]
+        .sort((a, b) => a.code.localeCompare(b.code, "fr", { numeric: true }))
+        .map(question => '<div><dt>' + h(question.code) + '</dt><dd>' + h(question.answer) + '</dd></div>').join("") +
+      '</dl></section>').join("") + '</div></section>';
+}
+
+function gamePage(game, view) {
   const active = game.status === "active";
   const next = { ready: ["Démarrer la partie", "active"], active: ["Mettre en pause", "paused"], paused: ["Reprendre la partie", "active"] }[game.status];
   const statusButton = next ? button(next[0], "status-" + next[1], game.id, "primary", next[1] === "active" ? "play" : "") : "";
@@ -206,16 +221,24 @@ function gamePage(game) {
   const remaining = present.filter(player => player.health > 0).length;
   const absences = game.players.length - present.length;
   const avatars = playerAvatars(game.players.length, game.id);
-  return '<div class="back">' + link("Toutes les parties", "#games", "quiet") + '</div><div class="page-heading"><div>' +
+  const correction = view === "corrige";
+  const gameHref = "#games/" + game.id;
+  const gameTabs = '<div class="game-tabs" aria-label="Vues de la partie"><a class="btn" href="' + gameHref + '"' +
+    (correction ? "" : ' aria-current="page"') + '>Suivi des élèves</a><a class="btn" href="' + gameHref + '/corrige"' +
+    (correction ? ' aria-current="page"' : "") + '>Corrigé prof</a></div>';
+  const tools = '<div class="back">' + link("Toutes les parties", "#games", "quiet") + '</div><div class="page-heading"><div>' +
     heading(h(game.name), h(game.className) + " · " + h(game.bankName)) + '</div>' + badge(game.status) + '</div><div class="game-tools">' + statusButton +
+    button("Règles du jeu", "rules", game.id, "outline", "cards") +
     '<a class="btn outline" href="./?game=' + game.id + '" target="_blank" rel="noopener">' + icon("monitor") + "Afficher au tableau</a>" +
-    button("Fiche élèves (PDF)", "pdf", game.id, "outline", "download") + button("Corrigé prof (PDF)", "answers", game.id, "outline", "download") +
-    '</div><section class="panel"><div class="panel-heading"><div><h2>Suivi des élèves</h2><p class="muted">' +
+    button("Fiche élèves (PDF)", "pdf", game.id, "outline", "download") + '</div>' + gameTabs;
+  if (correction) return tools + correctionPage(game);
+  return tools + '<section class="panel"><div class="panel-heading"><div><h2>Suivi des élèves</h2><p class="muted">' +
     plural(remaining, "élève en jeu", "élèves en jeu") + " sur " + present.length +
     (absences ? " · " + plural(absences, "absent") : "") + "</p></div>" +
     (active || game.status === "paused" ? button("Terminer la partie", "finish", game.id, "quiet danger") : "") +
     "</div>" + (!active && !completed ? '<p class="play-hint">' + (game.status === "paused" ? "Reprenez la partie pour modifier les points de vie." : "Démarrez la partie pour activer les commandes.") + "</p>" : "") +
-    '<ul class="rows player-rows">' + game.players.map((player, index) => playerRow(player, active, player.avatar || avatars[index])).join("") + "</ul></section>";
+    '<ul class="rows player-rows">' + game.players.map((player, index) =>
+      playerRow({ ...player, hidden: isPlayerHidden(player, game) }, active, player.avatar || avatars[index])).join("") + "</ul></section>";
 }
 
 function listPage(group) {
@@ -229,9 +252,10 @@ function listPage(group) {
 }
 
 function render() {
-  const { tab, id } = route();
+  const { tab, id, view } = route();
   const game = tab === "games" && id ? find("games", id) : null;
-  const content = game ? gamePage(game) : tab === "home" ? dashboard() : listPage(tab);
+  const content = game ? gamePage(game, view) : tab === "home" ? dashboard() : listPage(tab);
+  scheduleHiddenExpiry(view === "corrige" ? null : game, render);
   app.innerHTML = '<header class="topbar"><div class="top-inner"><a class="brand" href="#home"><span class="brand-mark">' + icon("bolt") +
     '</span><span>Battle Royale<small>Espace professeur</small></span></a><nav aria-label="Navigation principale">' +
     tabs.map(([code, label, symbol]) => '<a href="#' + code + '"' + (tab === code ? ' aria-current="page"' : "") + ">" + icon(symbol) + "<span>" + label + "</span></a>").join("") +
@@ -412,7 +436,7 @@ function bankChoices(item) {
     }
   }
   return '<fieldset class="bank-choices"><legend>Listes de questions</legend>' +
-    '<p class="field-help">Cochez une ou plusieurs listes, avec au moins trois questions au total.</p>' +
+    '<p class="field-help">Cochez une ou plusieurs listes de questions.</p>' +
     candidates.map(bank => '<label class="bank-choice"><input type="checkbox" name="bankIds" value="' + h(bank.id) + '"' +
       (selectedIds.includes(bank.id) ? " checked" : "") + '><span><strong>' + h(bank.name) + "</strong><small>" +
       (bank.missing ? "Liste supprimée" : [h(bankMetadata(bank)), plural(bank.questions.length, "question")].filter(Boolean).join(" · ")) +
@@ -421,6 +445,35 @@ function bankChoices(item) {
 
 function sameSelection(a, b) {
   return a.length === b.length && a.every(id => b.includes(id));
+}
+
+function gameSettings(item) {
+  const counts = item ? zones.slice(0, 3).map((_, index) => item.zones[index]?.length || 0) : defaultQuestionCounts;
+  return '<fieldset class="game-settings"><legend>Réglages de la partie</legend><div class="game-settings-fields">' +
+    zones.slice(0, 3).map((zone, index) => '<label>' + zone.title +
+      '<input type="number" min="0" step="1" required name="zone-' + index + '" value="' + counts[index] + '"></label>').join("") +
+    '<label>Cachette (minutes)<input type="number" min="0.01" step="any" name="hideMinutes" required value="' +
+    h(item?.hideMinutes ?? defaultHideMinutes) + '"></label></div>' +
+    '<p class="field-help">Ressusciter comprend 3 questions : 1 moyenne et 2 difficiles.</p>' +
+    '<p id="question-total" class="field-help" role="status"></p></fieldset>';
+}
+
+function bindQuestionTotal(item) {
+  const form = dialog.querySelector("form");
+  function displayTotal() {
+    const data = new FormData(form);
+    const available = new Set(data.getAll("bankIds").flatMap(id => (find("banks", id)?.questions || []).map(question => question.code))).size;
+    const counts = defaultQuestionCounts.map((_, index) => Number(data.get("zone-" + index)));
+    const reusePrevious = item && sameSelection(data.getAll("bankIds"), gameBankIds(item)) &&
+      counts.every((count, index) => count === (item.zones[index]?.length || 0));
+    const required = counts.reduce((sum, count) => sum + count,
+      reusePrevious ? item.zones[3]?.length || 0 : resurrectionQuestionCount);
+    form.querySelector("#question-total").textContent = reusePrevious
+      ? plural(required, "question dans la partie", "questions dans la partie")
+      : plural(available, "question disponible", "questions disponibles") + " sur " + required + " nécessaires.";
+  }
+  form.addEventListener("input", displayTotal);
+  displayTotal();
 }
 
 function bindAbsencePicker(item, classes) {
@@ -451,7 +504,7 @@ function editGame(id) {
   const renameOnly = item && item.status !== "ready";
   const questionCount = state.banks.reduce((count, bank) => count + bank.questions.length, 0);
   if (!item && (!state.classes.length || questionCount < 3)) {
-    const message = !state.classes.length ? "Créez une classe avec au moins un élève." : "Ajoutez au moins trois questions à vos listes, une par action.";
+    const message = !state.classes.length ? "Créez une classe avec au moins un élève." : "Ajoutez des questions à vos listes. Ressusciter demande une question moyenne et deux difficiles.";
     toast(message, true);
     location.hash = !state.classes.length ? "#classes" : "#banks";
     return;
@@ -460,7 +513,7 @@ function editGame(id) {
     ? [...state.classes, { id: item.classId, name: item.className }]
     : state.classes;
   const selectors = renameOnly ? "" :
-    selectItems("Classe", "classId", classes, item?.classId) + '<div id="absence-picker" hidden></div>' + bankChoices(item);
+    selectItems("Classe", "classId", classes, item?.classId) + '<div id="absence-picker" hidden></div>' + bankChoices(item) + gameSettings(item);
 
   showDialog(item ? "Modifier la partie" : "Générer une partie", inputName(item?.name) + selectors,
     item ? "Enregistrer" : "Générer", async fields => {
@@ -475,15 +528,22 @@ function editGame(id) {
       ensureUnchanged(state, "games", item);
       const classId = String(fields.get("classId"));
       const bankIds = fields.getAll("bankIds");
+      const counts = defaultQuestionCounts.map((_, index) => Number(fields.get("zone-" + index)));
+      const hideMinutes = Number(fields.get("hideMinutes"));
+      if (counts.some(count => !Number.isSafeInteger(count) || count < 0)) throw new Error("Indiquez un nombre entier de questions pour chaque action.");
+      if (!Number.isFinite(hideMinutes * 60_000) || hideMinutes <= 0) throw new Error("Indiquez une durée de cachette supérieure à zéro.");
       const klass = find("classes", classId);
       const keepClass = existing?.classId === classId;
       const keepBanks = existing && sameSelection(bankIds, gameBankIds(existing));
+      const keepQuestions = keepBanks && counts.every((count, index) => count === (existing.zones[index]?.length || 0));
       if (!keepClass && !klass) throw new Error("Sélectionnez une classe.");
       if (!keepClass) ensureUnchanged(state, "classes", classes.find(candidate => candidate.id === classId));
       const banks = bankIds.map(bankId => find("banks", bankId));
-      if (!keepBanks && banks.some(bank => !bank)) throw new Error("Décochez les listes supprimées pour modifier la sélection.");
-      const questions = keepBanks ? existing.questions : banks.flatMap(bank => bank.questions);
-      if (questions.length < 3) throw new Error("Sélectionnez des listes contenant au moins trois questions au total.");
+      if (!keepQuestions && banks.some(bank => !bank)) throw new Error("Décochez les listes supprimées pour modifier la sélection.");
+      const pool = keepQuestions ? existing.questions : [...new Map(banks.flatMap(bank => bank.questions).map(question => [question.code, question])).values()];
+      const assigned = keepQuestions ? existing.zones : assignZones(pool, counts);
+      const used = new Set(assigned.flat());
+      const questions = keepQuestions ? pool : pool.filter(question => used.has(question.code));
       const bankNames = keepBanks ? (existing.bankNames || [existing.bankName]) : banks.map(bankLabel);
       const absent = new Set(fields.getAll("absent"));
       const players = keepClass ? existing.players : klass.names.map(name => ({ id: uuid(), name, health: maxHealth, hidden: false }));
@@ -494,14 +554,18 @@ function editGame(id) {
         bankIds: keepBanks ? gameBankIds(existing) : bankIds, bankNames, bankName: bankNames.join(" / "),
         className: keepClass ? existing.className : klass.name,
         players: players.map((player, index) => ({ ...player, absent: absent.has(String(index)), avatar: player.avatar || avatars[index] })),
-        questions,
-        zones: keepBanks ? existing.zones : assignZones(questions),
+        questions, hideMinutes,
+        zones: assigned,
       };
+      if (!keepQuestions) checkPupilSheet(game);
       const ok = await save(next => replace(next, "games", game), "Partie enregistrée.");
       if (ok) location.hash = "#games/" + game.id;
       return ok;
     });
-  if (!renameOnly) bindAbsencePicker(item, classes);
+  if (!renameOnly) {
+    bindAbsencePicker(item, classes);
+    bindQuestionTotal(item);
+  }
 }
 
 function remove(group, id) {
@@ -517,6 +581,19 @@ function statusChange(id, status) {
   return save(next => {
     const game = next.games.find(candidate => candidate.id === id);
     if (!game || !allowed[game.status]?.includes(status)) throw new Error("Cette action n’est plus disponible.");
+    const now = Date.now();
+    if (status === "active" && game.clockStoppedAt) {
+      for (const player of game.players) {
+        if (isPlayerHidden(player, game, now) && player.hiddenUntil) {
+          player.hiddenUntil += Math.max(0, now - game.clockStoppedAt);
+        } else if (player.hiddenUntil) {
+          player.hidden = false;
+          delete player.hiddenUntil;
+        }
+      }
+      delete game.clockStoppedAt;
+    }
+    if (status === "paused" || status === "finished") game.clockStoppedAt ||= now;
     game.status = status;
   }, "État de la partie enregistré.");
 }
@@ -528,11 +605,43 @@ function updatePlayer(action, playerId) {
     const player = game?.players.find(item => item.id === playerId);
     if (!player || game.status !== "active") throw new Error("Reprenez la partie pour modifier cet élève.");
     if (player.absent) throw new Error("Cet élève est absent.");
+    if (action === "resurrect") {
+      if (player.health !== 0) throw new Error("Cet élève est déjà en jeu.");
+      player.health = 1;
+      player.hidden = false;
+      delete player.hiddenUntil;
+      return;
+    }
+    if (player.health === 0) throw new Error("Cet élève doit ressusciter pour revenir en jeu.");
     if (action === "life-down") player.health = Math.max(0, player.health - 1);
     if (action === "life-up") player.health = Math.min(maxHealth, player.health + 1);
-    if (action === "conceal" && player.health > 0) player.hidden = !player.hidden;
+    if (action === "conceal") {
+      player.hidden = !isPlayerHidden(player, game);
+      if (player.hidden) player.hiddenUntil = Date.now() + (game.hideMinutes ?? defaultHideMinutes) * 60_000;
+    }
     if (player.health === 0) player.hidden = false;
+    if (!player.hidden) delete player.hiddenUntil;
   }, "Suivi enregistré.");
+}
+
+function showRules(game) {
+  const minutes = game.hideMinutes ?? defaultHideMinutes;
+  const duration = new Intl.NumberFormat("fr-FR").format(minutes) + (minutes > 1 ? " minutes" : " minute");
+  const rules = [
+    ["bolt", "Fais perdre un cœur à un autre élève après validation de ta réponse."],
+    ["hidden", "Reste caché pendant " + duration + " de jeu. Le décompte s’arrête quand la partie est en pause."],
+    ["heart", "Récupère un cœur, avec un maximum de trois."],
+    ["plus", "Si tu es éliminé, utilise la zone Ressusciter. Le professeur valide ton retour avec un cœur."],
+  ];
+  dialog.innerHTML = '<div class="rules-dialog"><div class="rules-cover"><span class="brand-mark">' + icon("bolt") +
+    '</span><div><h2 id="dialog-title">Règles du jeu</h2><p>' + h(game.name) +
+    '</p></div><button class="icon-button" type="button" aria-label="Fermer">' + icon("close") + '</button></div>' +
+    '<div class="rules-body"><p>Tu commences avec trois cœurs. Choisis une action sur ta fiche, réponds à une question et donne son code au professeur.</p>' +
+    '<div class="rules-grid">' + rules.map(([symbol, text], index) => game.zones[index]?.length ? '<section style="--rule-color:' + zones[index].color +
+      '"><h3>' + icon(symbol) + h(zones[index].title) + '</h3><p>' + h(text) + '</p></section>' : "").join("") +
+    '</div></div></div>';
+  dialog.querySelector("button").onclick = () => dialog.close();
+  dialog.showModal();
 }
 
 document.addEventListener("click", event => {
@@ -563,11 +672,12 @@ document.addEventListener("click", event => {
   }
   if (action === "pdf" || action === "answers") {
     try { downloadPdf(find("games", id), action === "answers"); }
-    catch { toast("Le PDF n’a pas pu être généré.", true); }
+    catch (error) { toast(error.message || "Le PDF n’a pas pu être généré.", true); }
   }
+  if (action === "rules") showRules(find("games", id));
   if (action.startsWith("status-")) statusChange(id, action.slice(7));
   if (action === "finish") showDialog("Terminer la partie", "<p>L’état final des élèves sera conservé.</p>", "Terminer", () => statusChange(id, "finished"));
-  if (["life-down", "life-up", "conceal"].includes(action)) updatePlayer(action, id);
+  if (["life-down", "life-up", "conceal", "resurrect"].includes(action)) updatePlayer(action, id);
 });
 
 function showLogin(message, control = "") {
@@ -589,6 +699,15 @@ function unavailable(message) {
 
 let projectionText = "";
 let projectionData = null;
+function scheduleHiddenExpiry(game, redraw) {
+  clearTimeout(hiddenTimer);
+  if (game?.status !== "active") return;
+  const now = Date.now();
+  const expiry = game.players.reduce((earliest, player) =>
+    isPlayerHidden(player, game, now) && player.hiddenUntil ? Math.min(earliest, player.hiddenUntil) : earliest, Infinity);
+  if (Number.isFinite(expiry)) hiddenTimer = setTimeout(redraw, Math.min(2_147_483_647, expiry - now + 5));
+}
+
 function fitProjection() {
   const grid = document.querySelector(".projection-grid");
   if (!grid || !projectionData?.players.length) return;
@@ -602,7 +721,7 @@ function fitProjection() {
     const rows = Math.ceil(count / columns);
     const cellWidth = Math.min(248, (width - gap * (columns - 1)) / columns);
     const cellHeight = Math.min(224, (height - gap * (rows - 1)) / rows);
-    const size = Math.min((cellWidth - 12) / Math.max(4, longestName * .37), (cellHeight - 6) / 7.05);
+    const size = Math.min((cellWidth - 12) / Math.max(4.8, longestName * .37), (cellHeight - 6) / 7.05);
     if (size > best.size) best = { columns, rows, size };
   }
   grid.style.setProperty("--columns", best.columns);
@@ -610,22 +729,26 @@ function fitProjection() {
   grid.style.setProperty("--player-font", Math.max(1, best.size) + "px");
 }
 
-function projectionPlayer(player, avatar) {
+function projectionPlayer(player, avatar, gameStatus) {
   const concealed = player.hidden && !player.absent;
-  const stateClass = player.absent ? " absent" : player.health === 0 ? " eliminated" : concealed ? " concealed" : "";
+  const eliminated = !player.absent && player.health === 0;
+  const stateClass = player.absent ? " absent" : eliminated ? " eliminated" : concealed ? " concealed" : "";
   const status = player.absent ? '<span class="projection-absent-label">Absent</span>' : hearts(player);
   return '<article class="project-player' + stateClass + '" data-tone="' + h(avatar.tone) + '">' +
     '<div class="project-avatar">' + avatarIcon(avatar) +
     (concealed ? '<span role="img" aria-label="Caché" class="conceal-icon">' + icon("hidden") + '</span>' : '') +
+    (eliminated && gameStatus !== "finished" ? '<span class="resurrection-ribbon">Tente de<br>ressusciter</span>' : '') +
     '</div><div class="project-name">' + h(player.name) + '</div>' + status + '</article>';
 }
 
 function renderProjection({ status, data }) {
   if (status === 401) {
+    scheduleHiddenExpiry(null);
     signIn();
     return;
   }
   if (status === 404) {
+    scheduleHiddenExpiry(null);
     projectionText = "";
     app.innerHTML = '<main class="login"><h1>Partie introuvable</h1><a class="btn outline" href="./#games">Revenir aux parties</a></main>';
     return;
@@ -634,7 +757,8 @@ function renderProjection({ status, data }) {
     projectionOffline();
     return;
   }
-  const fingerprint = JSON.stringify(data);
+  const displayedPlayers = data.players.map(player => ({ ...player, hidden: isPlayerHidden(player, data) }));
+  const fingerprint = JSON.stringify({ ...data, players: displayedPlayers });
   if (fingerprint !== projectionText) {
     projectionText = fingerprint;
     projectionData = data;
@@ -645,10 +769,11 @@ function renderProjection({ status, data }) {
     app.innerHTML = '<main class="projection"><header class="projection-heading"><div class="projection-title"><span class="brand-mark">' + icon("bolt") +
       '</span><h1>' + h(data.title) + '</h1></div><div class="projection-status"><span>' + inPlay + " / " + present.length + " en jeu</span>" +
       badge(data.status) + button("Plein écran", "fullscreen", "", "subtle screen-btn", "full") + '</div></header><div class="projection-grid">' +
-      data.players.map((player, index) => projectionPlayer(player, player.avatar || avatars[index])).join("") +
+      displayedPlayers.map((player, index) => projectionPlayer(player, player.avatar || avatars[index], data.status)).join("") +
       '</div><p class="projection-offline" hidden>Connexion interrompue. Reconnexion en cours…</p></main>';
     fitProjection();
   }
+  scheduleHiddenExpiry(data, () => renderProjection({ status: 200, data }));
   app.querySelector(".projection-offline").hidden = true;
 }
 
@@ -709,7 +834,14 @@ if (isProjection) {
     } catch { toast("Le plein écran est indisponible sur ce navigateur.", true); }
   });
 } else {
-  window.addEventListener("hashchange", () => { if (app.querySelector(".topbar")) render(); });
+  window.addEventListener("hashchange", event => {
+    if (!app.querySelector(".topbar")) return;
+    const previous = new URL(event.oldURL).hash;
+    const current = new URL(event.newURL).hash;
+    if (previous.startsWith("#games/")) gameViewScroll.set(previous, window.scrollY);
+    render();
+    window.scrollTo(0, gameViewScroll.get(current) || 0);
+  });
   document.addEventListener("click", event => {
     if (event.target.closest('[data-action="reload"]')) location.reload();
   });
@@ -723,6 +855,7 @@ try {
     firebase.onAuth(user => {
       unsubscribe();
       activeSession++;
+      scheduleHiddenExpiry(null);
       if (dialog.open) dialog.close();
       state = storage;
       revision = 0;
