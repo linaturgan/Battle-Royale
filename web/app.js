@@ -170,7 +170,8 @@ function dashboard() {
   const cards = [["Classes", "classes", "users", "Gérer les classes", "roster"],
     ["Listes de questions", "banks", "cards", "Gérer les listes", "questions"],
     ["Parties", "games", "play", "Voir les parties", "games"]];
-  return '<section class="hero dashboard-hero"><div class="hero-copy"><h1>Battle Royale</h1><p class="hero-tagline">' + subtitle + '</p><p>Préparez vos questions, lancez la partie et suivez votre classe en direct.</p>' +
+  return '<section class="hero dashboard-hero"><div class="hero-copy"><div class="hero-heading"><h1>Battle Royale</h1><p class="hero-tagline">' +
+    subtitle + '</p></div><p>Préparez vos questions, lancez la partie et suivez votre classe en direct.</p>' +
     button("Générer une partie", "edit-games", "", "primary", "plus") +
     '</div><div class="hero-picture"><img src="./arene-portail.webp" width="840" height="1050" alt=""></div></section><div class="overview">' + cards.map(([title, group, symbol, label, css]) =>
       '<section class="overview-card ' + css + '"><span class="tile-icon">' + icon(symbol) + '</span><div class="metric">' + state[group].length + "</div><h2>" + title + "</h2>" +

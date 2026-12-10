@@ -61,7 +61,7 @@ nav a[aria-current] .icon { color: var(--accent); }
 .tile-icon { display: inline-grid; place-items: center; width: 43px; height: 43px; border-radius: 11px; color: #ffc089; background: #493927; font-size: 1.15rem; }
 .questions .tile-icon { color: #d4cbff; background: #39365e; }
 .roster .tile-icon { color: #a6e7dc; background: #244b4c; }
-.metric { margin-top: 9px; font-size: 2.5rem; line-height: 1.2; font-weight: 800; letter-spacing: -.07em; font-variant-numeric: tabular-nums; }
+.metric { margin-top: 9px; font-size: 2.5rem; line-height: 1.2; font-weight: 800; letter-spacing: -.07em; font-variant-numeric: tabular-nums; text-align: center; }
 h2 { font-size: 1.27rem; font-weight: 760; }
 .overview-card h2 { margin: 1px 0 13px; font-size: 1.04rem; color: #cdd8ea; }
 .panel-heading, .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
@@ -192,7 +192,7 @@ input[type=file]::file-selector-button { color: var(--text); padding: 5px 8px; b
   .overview-card { padding: 10px; }
   .overview-card .btn { font-size: .78rem; padding: 5px; width: 100%; }
   .overview-card h2 { min-height: 2.55em; font-size: .84rem; }
-  .overview-card .metric { font-size: 2rem; text-align: center; }
+  .overview-card .metric { font-size: 2rem; }
   .page-heading { align-items: flex-start; flex-wrap: wrap; }
   .rows li { flex-wrap: wrap; padding-inline: 14px; }
   .row-actions { max-width: 100%; }
@@ -203,7 +203,11 @@ input[type=file]::file-selector-button { color: var(--text); padding: 5px 8px; b
 }
 .dialog-notice { padding: 8px 20px; color: #ffd3d8; background: #5e2837; font-size: .9rem; }
 .hero .hero-tagline { margin: 15px 0 0; color: var(--accent); font-weight: 760; }
-.hero-tagline + p { margin-top: 8px; }
+.hero-tagline + p, .hero-heading + p { margin-top: 8px; }
+@media (min-width: 691px) {
+  .dashboard-hero .hero-heading { width: fit-content; max-width: 100%; text-align: center; }
+  .dashboard-hero .hero-heading .hero-tagline { max-width: none; font-size: clamp(1.35rem, 2.6vw, 2rem); }
+}
 .bank-metadata { display: grid; grid-template-columns: minmax(0, 1fr) minmax(4.5rem, .55fr) minmax(0, 1.1fr) minmax(7rem, .65fr); gap: 12px; }
 .bank-choices { min-width: 0; margin: 0; padding: 8px 11px 11px; border: 1px solid #465573; border-radius: 10px; }
 .bank-choices legend { padding-inline: 5px; font-size: .94rem; font-weight: 680; }
