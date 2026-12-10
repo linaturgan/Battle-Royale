@@ -48,7 +48,6 @@ const tabs = [
 const storage = { classes: [], banks: [], games: [] };
 let state = storage;
 let revision = 0;
-let email = "";
 let writeInProgress = false;
 let noticeTimer;
 let questionDraft = [];
@@ -262,7 +261,7 @@ function render() {
   app.innerHTML = '<header class="topbar"><div class="top-inner"><a class="brand" href="#home"><span class="brand-mark">' + icon("bolt") +
     '</span><span>Battle Royale<small>Espace professeur</small></span></a><nav aria-label="Navigation principale">' +
     tabs.map(([code, label, symbol]) => '<a href="#' + code + '"' + (tab === code ? ' aria-current="page"' : "") + ">" + icon(symbol) + "<span>" + label + "</span></a>").join("") +
-    '</nav><div class="account"><span title="' + h(email) + '">' + h(email) + "</span>" +
+    '</nav><div class="account">' +
     (firebase ? '<button class="account-signout" type="button" data-action="signout">Déconnexion</button>' :
       '<a href="/signout-with-chatgpt?return_to=/" target="_top">Déconnexion</a>') + "</div></div></header>" +
     '<main class="shell">' + content + "</main>";
@@ -830,7 +829,7 @@ async function refreshWorkspace(initial = false) {
     }
     if (status !== 200) throw new Error(data.message);
     if (!writeInProgress && revision === startRevision && (initial || data.revision > revision || !app.querySelector(".topbar"))) {
-      ({ revision, state, email } = data);
+      ({ revision, state } = data);
       render();
     }
   } catch {
@@ -884,7 +883,6 @@ try {
       if (dialog.open) dialog.close();
       state = storage;
       revision = 0;
-      email = "";
       projectionText = "";
       projectionData = null;
       if (!user) {

@@ -27,7 +27,6 @@ createServer(async (req, res) => {
   for await (const chunk of req) chunks.push(chunk);
   const headers = new Headers(req.headers);
   headers.set("oai-authenticated-user-id", "loopback-teacher");
-  headers.set("oai-authenticated-user-email", "prof@aperçu.local");
   const response = await worker.fetch(new Request(origin + req.url, {
     method: req.method,
     headers,

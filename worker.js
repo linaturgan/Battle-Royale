@@ -30,10 +30,7 @@ async function api(request, env, pathname) {
 
   if (pathname !== "/api/state") return json({ message: "Page introuvable." }, 404);
   if (request.method === "GET") {
-    return json({
-      ...await current(env.DB, owner),
-      email: request.headers.get("oai-authenticated-user-email") || "",
-    });
+    return json(await current(env.DB, owner));
   }
   if (request.method !== "PUT") return json({ message: "Méthode non autorisée." }, 405);
   if (request.headers.get("Origin") !== new URL(request.url).origin) {

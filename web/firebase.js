@@ -35,7 +35,7 @@ export async function connectFirebase(config) {
         const records = snapshots[index].docs.map(record => record.data()).sort((a, b) => b.created - a.created);
         return [group, records.map(record => JSON.parse(record.payload))];
       }));
-      cache = { uid: user.uid, revision: currentRevision, email: user.email || "", state };
+      cache = { uid: user.uid, revision: currentRevision, state };
       return cache;
     }
     throw new Error("Un autre appareil enregistre des modifications. Réessayez dans un instant.");
@@ -108,7 +108,7 @@ export async function connectFirebase(config) {
           transaction.set(refs.root, { revision: priorRevision + 1 });
           return priorRevision + 1;
         });
-        cache = { uid: user.uid, revision, email: user.email || "", state: update.state };
+        cache = { uid: user.uid, revision, state: update.state };
         return { status: 200, data: { revision } };
       } catch (error) {
         if (error !== workspaceChanged) throw error;
