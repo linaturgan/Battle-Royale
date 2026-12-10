@@ -1,0 +1,531 @@
+import { assignZones, importNames, levels, maxHealth, statuses } from "./domain.js";
+import { downloadPdf } from "./pdf.js";
+
+const app = document.querySelector("#app");
+const dialog = document.querySelector("#dialog");
+const notice = document.querySelector("#notice");
+const icons = {
+  bolt: '<path d="m13 2-9 12h7l-1 8 10-12h-7l1-8Z"/>',
+  users: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m1-15a3 3 0 0 1 0 6m5 9v-2a4 4 0 0 0-3-4"/>',
+  cards: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h3"/>',
+  play: '<path d="M8 5v14l11-7z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  monitor: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+  download: '<path d="M12 3v12m-4-4 4 4 4-4M4 17v4h16v-4"/>',
+  eye: '<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2"/>',
+  hidden: '<path d="m3 3 18 18M10 6a9 9 0 0 1 2 0c6 0 10 6 10 6a19 19 0 0 1-3 3m-2 2c-2 1-3 1-5 1-6 0-10-6-10-6a18 18 0 0 1 4-4"/>',
+  full: '<path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  heart: '<path d="M12 21S2 15 2 8.7C2 4 8 2 12 7c4-5 10-3 10 1.7C22 15 12 21 12 21Z"/>',
+};
+const icon = name => '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[name] + "</svg>";
+const h = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+const plural = (number, noun, multiple = noun + "s") => number + " " + (number === 1 ? noun : multiple);
+const heading = (title, description) => '<header class="section-title"><h1>' + title + '</h1><p>' + description + '</p></header>';
+const badge = status => '<span class="badge ' + status + '">' + statuses[status] + "</span>";
+const uuid = () => crypto.randomUUID();
+
+const tabs = [
+  ["home", "Vue d’ensemble", "bolt"], ["classes", "Classes", "users"],
+  ["banks", "Questions", "cards"], ["games", "Parties", "play"],
+];
+const storage = { classes: [], banks: [], games: [] };
+let state = storage;
+let revision = 0;
+let email = "";
+let writeInProgress = false;
+let noticeTimer;
+let questionDraft = [];
+
+function toast(message, error = false) {
+  const dialogNotice = dialog.querySelector(".dialog-notice");
+  if (dialog.open && dialogNotice && error) {
+    dialogNotice.textContent = message;
+    dialogNotice.hidden = false;
+    return;
+  }
+  if (dialogNotice) dialogNotice.hidden = true;
+  notice.textContent = message;
+  notice.className = error ? "visible error" : "visible";
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { notice.className = ""; }, error ? 8500 : 3600);
+}
+
+async function request(path, options) {
+  const response = await fetch(path, options);
+  return { status: response.status, data: await response.json() };
+}
+
+function route() {
+  const [tab, id] = location.hash.slice(1).split("/");
+  return { tab: tabs.some(([code]) => tab === code) ? tab : "home", id };
+}
+
+function find(group, id) { return state[group].find(item => item.id === id); }
+function replace(target, group, item) {
+  const index = target[group].findIndex(candidate => candidate.id === item.id);
+  if (index >= 0) target[group][index] = item;
+  else target[group].unshift(item);
+}
+
+async function save(change, success) {
+  if (writeInProgress) return false;
+  writeInProgress = true;
+  app.setAttribute("aria-busy", "true");
+  const focus = document.activeElement?.dataset;
+  const submit = dialog.querySelector('button[type="submit"]');
+  if (submit) submit.disabled = true;
+  try {
+    const next = structuredClone(state);
+    change(next);
+    const result = await request("/api/state", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ revision, state: next }),
+    });
+    if (result.status === 409) {
+      ({ revision, state } = result.data);
+      render();
+      throw new Error(result.data.message);
+    }
+    if (result.status !== 200) throw new Error(result.data.message);
+    state = next;
+    revision = result.data.revision;
+    render();
+    if (!dialog.open && focus?.action && focus.id) {
+      app.querySelector('[data-action="' + CSS.escape(focus.action) + '"][data-id="' + CSS.escape(focus.id) + '"]')?.focus({ preventScroll: true });
+    }
+    toast(success);
+    return true;
+  } catch (error) {
+    toast(error.message || "Enregistrement impossible.", true);
+    return false;
+  } finally {
+    writeInProgress = false;
+    app.removeAttribute("aria-busy");
+    if (submit) submit.disabled = false;
+  }
+}
+
+function button(label, action, id = "", css = "", symbol = "") {
+  return '<button type="button" class="btn ' + css + '" data-action="' + action + '" data-id="' + h(id) + '">' + (symbol ? icon(symbol) : "") + label + "</button>";
+}
+function link(label, href, css = "", symbol = "") {
+  return '<a class="btn ' + css + '" href="' + href + '">' + (symbol ? icon(symbol) : "") + label + "</a>";
+}
+
+function rows(group) {
+  const collection = state[group];
+  if (!collection.length) {
+    const content = {
+      classes: ["users", "Aucune classe enregistrée", "Importez un CSV ou saisissez les noms un par un.", "Créer une classe"],
+      banks: ["cards", "Aucune liste enregistrée", "Ajoutez vos questions et leurs réponses, puis choisissez leur difficulté.", "Créer une liste"],
+      games: ["play", "Aucune partie enregistrée", "Choisissez une classe et une liste de questions pour générer une partie.", "Générer une partie"],
+    }[group];
+    return '<div class="empty"><span class="tile-icon">' + icon(content[0]) + "</span><h2>" + content[1] + "</h2><p>" + content[2] + "</p>" +
+      button(content[3], "edit-" + group, "", "subtle", "plus") + "</div>";
+  }
+  return '<ul class="rows">' + collection.map(item => {
+    const isGame = group === "games";
+    const detail = group === "classes" ? plural(item.names.length, "élève") :
+      group === "banks" ? plural(item.questions.length, "question") :
+      h(item.className) + " · " + h(item.bankName) + " · " + plural(item.players.length, "élève");
+    return '<li><div class="row-text"><div class="row-name">' + h(item.name) + (isGame ? badge(item.status) : "") + '</div><div class="muted">' + detail + '</div></div><div class="row-actions">' +
+      (isGame ? link(item.status === "paused" || item.status === "active" ? "Reprendre la partie" : "Ouvrir", "#games/" + item.id, "subtle") : "") +
+      button("Modifier", "edit-" + group, item.id, "quiet") +
+      button("Supprimer", "delete-" + group, item.id, "quiet danger") + "</div></li>";
+  }).join("") + "</ul>";
+}
+
+function dashboard() {
+  const cards = [["Classes", "classes", "users", "Gérer les classes", "roster"],
+    ["Listes de questions", "banks", "cards", "Gérer les listes", "questions"],
+    ["Parties", "games", "play", "Voir les parties", "games"]];
+  return '<section class="hero"><div class="hero-copy"><h1>Battle Royale</h1><p>Préparez vos questions, lancez la partie et suivez votre classe en direct.</p>' +
+    button("Générer une partie", "edit-games", "", "primary", "plus") +
+    '</div><div class="hero-art" aria-hidden="true"><div class="hero-orbit"></div><div class="hero-card"><span>♥</span><strong>+</strong></div><div class="hero-card"><span>◆</span><strong>?</strong></div><div class="hero-card"><span>✦</span><strong>' +
+    icon("bolt") + '</strong></div></div></section><div class="overview">' + cards.map(([title, group, symbol, label, css]) =>
+      '<section class="overview-card ' + css + '"><span class="tile-icon">' + icon(symbol) + '</span><div class="metric">' + state[group].length + "</div><h2>" + title + "</h2>" +
+      link(label, "#" + group, "subtle") + "</section>").join("") +
+    '</div><section class="panel"><div class="panel-heading"><h2>Parties enregistrées</h2>' + (state.games.length ? link("Toutes les parties", "#games", "quiet") : "") +
+    "</div>" + rows("games") + "</section>";
+}
+
+function hearts(player) {
+  return '<span class="hearts" role="img" aria-label="' + plural(player.health, "point") + " de vie sur " + maxHealth + '">' +
+    Array.from({ length: maxHealth }, (_, i) => '<span class="' + (i < player.health ? "heart-on" : "") + '">' + icon("heart") + "</span>").join("") + "</span>";
+}
+function gamePage(game) {
+  const active = game.status === "active";
+  const next = { ready: ["Démarrer la partie", "active"], active: ["Mettre en pause", "paused"], paused: ["Reprendre la partie", "active"] }[game.status];
+  const statusButton = next ? button(next[0], "status-" + next[1], game.id, "primary", next[1] === "active" ? "play" : "") : "";
+  const completed = game.status === "finished";
+  const remaining = game.players.filter(player => player.health > 0).length;
+  return '<div class="back">' + link("Toutes les parties", "#games", "quiet") + '</div><div class="page-heading"><div>' +
+    heading(h(game.name), h(game.className) + " · " + h(game.bankName)) + '</div>' + badge(game.status) + '</div><div class="game-tools">' + statusButton +
+    '<a class="btn outline" href="/projection?game=' + game.id + '" target="_blank" rel="noopener">' + icon("monitor") + "Afficher au tableau</a>" +
+    button("Fiche élèves (PDF)", "pdf", game.id, "outline", "download") + button("Corrigé prof (PDF)", "answers", game.id, "outline", "download") +
+    '</div><section class="panel"><div class="panel-heading"><div><h2>Suivi des élèves</h2><p class="muted">' +
+    plural(remaining, "élève en jeu", "élèves en jeu") + " sur " + game.players.length + "</p></div>" +
+    (active || game.status === "paused" ? button("Terminer la partie", "finish", game.id, "quiet danger") : "") +
+    "</div>" + (!active && !completed ? '<p class="play-hint">' + (game.status === "paused" ? "Reprenez la partie pour modifier les points de vie." : "Démarrez la partie pour activer les commandes.") + "</p>" : "") +
+    '<ul class="rows player-rows">' + game.players.map(player =>
+      '<li><div class="row-text ' + (player.health === 0 ? "eliminated" : "") + '"><div class="row-name">' + h(player.name) +
+      (player.health === 0 ? '<span class="badge">Éliminé</span>' : player.hidden ? '<span class="badge hidden-label">' + icon("hidden") + "Caché</span>" : "") +
+      '</div></div><div class="row-actions player-actions">' + hearts(player) +
+      '<button class="btn control" type="button" data-action="life-down" data-id="' + player.id + '" aria-label="Retirer un point à ' + h(player.name) + '"' +
+      (!active || player.health === 0 ? " disabled" : "") + '>−</button><button class="btn control" type="button" data-action="life-up" data-id="' + player.id +
+      '" aria-label="Rendre un point à ' + h(player.name) + '"' + (!active || player.health === maxHealth ? " disabled" : "") + '>+</button>' +
+      '<button class="btn control conceal' + (player.hidden ? " selected" : "") + '" type="button" data-action="conceal" data-id="' + player.id +
+      '" aria-pressed="' + player.hidden + '" aria-label="' + (player.hidden ? "Révéler " : "Cacher ") + h(player.name) + '"' + (!active || player.health === 0 ? " disabled" : "") +
+      ">" + icon(player.hidden ? "hidden" : "eye") + "<span>" + (player.hidden ? "Révéler" : "Cacher") + "</span></button></div></li>").join("") + "</ul></section>";
+}
+
+function listPage(group) {
+  const details = {
+    classes: ["Classes", "Gérez les élèves qui participent à vos parties.", "Créer une classe"],
+    banks: ["Listes de questions", "Préparez vos questions, réponses et niveaux de difficulté.", "Créer une liste"],
+    games: ["Parties", "Générez une partie ou reprenez une session enregistrée.", "Générer une partie"],
+  }[group];
+  return '<div class="page-heading">' + heading(details[0], details[1]) + button(details[2], "edit-" + group, "", "primary", "plus") +
+    '</div><section class="panel">' + rows(group) + "</section>";
+}
+
+function render() {
+  const { tab, id } = route();
+  const game = tab === "games" && id ? find("games", id) : null;
+  const content = game ? gamePage(game) : tab === "home" ? dashboard() : listPage(tab);
+  app.innerHTML = '<header class="topbar"><div class="top-inner"><a class="brand" href="#home"><span class="brand-mark">' + icon("bolt") +
+    '</span><span>Battle Royale<small>Espace professeur</small></span></a><nav aria-label="Navigation principale">' +
+    tabs.map(([code, label, symbol]) => '<a href="#' + code + '"' + (tab === code ? ' aria-current="page"' : "") + ">" + icon(symbol) + "<span>" + label + "</span></a>").join("") +
+    '</nav><div class="account"><span title="' + h(email) + '">' + h(email) + '</span><a href="/signout-with-chatgpt?return_to=/" target="_top">Déconnexion</a></div></div></header>' +
+    '<main class="shell">' + content + "</main>";
+}
+
+function showDialog(title, body, submitLabel, handler) {
+  dialog.innerHTML = '<form><div class="dialog-heading"><h2 id="dialog-title">' + title +
+    '</h2><button class="icon-button" type="button" aria-label="Fermer" data-close>' + icon("close") + "</button></div>" +
+    '<div class="dialog-body">' + body + '</div><p class="dialog-notice" role="alert" hidden></p><div class="dialog-actions"><button class="btn outline" type="button" data-close>Annuler</button><button class="btn primary" type="submit">' +
+    submitLabel + "</button></div></form>";
+  for (const close of dialog.querySelectorAll("[data-close]")) close.onclick = () => dialog.close();
+  dialog.querySelector("form").onsubmit = async event => {
+    event.preventDefault();
+    try {
+      if (await handler(new FormData(event.currentTarget))) dialog.close();
+    } catch (error) {
+      toast(error.message, true);
+    }
+  };
+  if (!dialog.open) dialog.showModal();
+}
+
+function ensureUnchanged(target, group, item) {
+  if (item && JSON.stringify(target[group].find(candidate => candidate.id === item.id)) !== JSON.stringify(item)) {
+    throw new Error("Cet élément a changé sur un autre appareil. Fermez cette fenêtre et rouvrez l’élément pour voir sa dernière version.");
+  }
+}
+
+function inputName(name) {
+  return '<label>Nom<input name="name" maxlength="100" required value="' + h(name) + '"></label>';
+}
+
+function editClass(id) {
+  const item = find("classes", id);
+  showDialog(item ? "Modifier la classe" : "Créer une classe", inputName(item?.name) +
+    '<label>Importer un CSV<input type="file" id="csv" accept=".csv,text/csv,text/tab-separated-values"></label>' +
+    '<p class="field-help">Une colonne « Nom complet » ou deux colonnes « Nom » et « Prénom ».</p>' +
+    '<label>Élèves <span class="field-help">Un nom par ligne</span><textarea name="names" rows="8" required placeholder="Camille Martin">' +
+    h(item?.names.join("\n")) + "</textarea></label>", "Enregistrer", fields => {
+    const names = String(fields.get("names")).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    const name = String(fields.get("name")).trim();
+    if (!name || !names.length) throw new Error("Indiquez le nom de la classe et ajoutez au moins un élève.");
+    if (names.some(name => name.length > 120)) throw new Error("Chaque nom d’élève doit tenir en 120 caractères.");
+    return save(next => {
+      ensureUnchanged(next, "classes", item);
+      replace(next, "classes", { id: id || uuid(), name, names });
+    }, "Classe enregistrée.");
+  });
+  const csv = dialog.querySelector("#csv");
+  csv.onchange = async () => {
+    if (!csv.files.length) return;
+    try {
+      const file = csv.files[0];
+      if (file.size > 1_000_000) throw new Error("Ce fichier CSV dépasse 1 Mo.");
+      const bytes = await file.arrayBuffer();
+      let text;
+      try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+      catch { text = new TextDecoder("windows-1252").decode(bytes); }
+      const names = importNames(text);
+      if (!names.length) throw new Error("Le CSV ne contient aucun nom.");
+      if (!csv.isConnected || !dialog.open) return;
+      const textarea = dialog.querySelector('textarea[name="names"]');
+      textarea.value = [textarea.value.trim(), names.join("\n")].filter(Boolean).join("\n");
+      toast(plural(names.length, "élève importé", "élèves importés") + ".");
+    } catch (error) {
+      toast(error.message, true);
+    } finally { csv.value = ""; }
+  };
+}
+
+function newQuestion() {
+  const used = new Set([...state.banks.flatMap(bank => bank.questions.map(question => question.code)), ...questionDraft.map(question => question.code)]);
+  let code;
+  do { code = "Q-" + uuid().slice(0, 8).toUpperCase(); } while (used.has(code));
+  return { code, level: "easy", prompt: "", answer: "" };
+}
+
+function questionFields(question) {
+  return '<fieldset class="question"><legend>' + h(question.code) +
+    '</legend><div class="question-tools"><label>Difficulté<select name="level">' +
+    Object.entries(levels).map(([key, label]) => '<option value="' + key + '"' + (key === question.level ? " selected" : "") + ">" + label + "</option>").join("") +
+    "</select></label>" + button("Retirer", "remove-question", question.code, "quiet danger") +
+    '</div><label>Question<textarea name="prompt" rows="2" required maxlength="2500">' + h(question.prompt) +
+    '</textarea></label><label>Réponse<textarea name="answer" rows="2" required maxlength="2500">' + h(question.answer) +
+    "</textarea></label></fieldset>";
+}
+
+function readQuestions() {
+  return [...dialog.querySelectorAll(".question")].map((element, index) => {
+    const question = { code: questionDraft[index].code };
+    for (const field of ["prompt", "answer", "level"]) question[field] = element.querySelector('[name="' + field + '"]').value;
+    return question;
+  });
+}
+
+function updateQuestionFields() {
+  dialog.querySelector("#question-fields").innerHTML = questionDraft.map(questionFields).join("");
+}
+
+function editBank(id) {
+  const item = find("banks", id);
+  questionDraft = item ? structuredClone(item.questions) : [newQuestion()];
+  showDialog(item ? "Modifier la liste" : "Créer une liste", inputName(item?.name) +
+    '<div id="question-fields"></div>' + button("Ajouter une question", "add-question", "", "subtle", "plus"), "Enregistrer", fields => {
+    const name = String(fields.get("name")).trim();
+    const questions = readQuestions().map(question => ({ ...question, prompt: question.prompt.trim(), answer: question.answer.trim() }));
+    if (!name || !questions.length || questions.some(question => !question.prompt || !question.answer)) {
+      throw new Error("Indiquez un nom, puis complétez chaque question et sa réponse.");
+    }
+    return save(next => {
+      ensureUnchanged(next, "banks", item);
+      replace(next, "banks", { id: id || uuid(), name, questions });
+    }, "Liste enregistrée.");
+  });
+  updateQuestionFields();
+}
+
+function selectItems(label, field, items, selected) {
+  return '<label>' + label + '<select required name="' + field + '"><option value="">Choisir…</option>' +
+    items.map(item => '<option value="' + item.id + '"' + (selected === item.id ? " selected" : "") + ">" + h(item.name) + "</option>").join("") +
+    "</select></label>";
+}
+
+function editGame(id) {
+  const item = find("games", id);
+  const renameOnly = item && item.status !== "ready";
+  const eligible = state.banks.filter(bank => bank.questions.length >= 3);
+  if (!item && (!state.classes.length || !eligible.length)) {
+    const message = !state.classes.length ? "Créez une classe avec au moins un élève." : "Créez une liste d’au moins trois questions, une par action.";
+    toast(message, true);
+    location.hash = !state.classes.length ? "#classes" : "#banks";
+    return;
+  }
+  const includeOriginal = (items, originalId, name) => item && !items.some(candidate => candidate.id === originalId)
+    ? [...items, { id: originalId, name }] : items;
+  const selectors = renameOnly ? "" :
+    selectItems("Classe", "classId", includeOriginal(state.classes, item?.classId, item?.className), item?.classId) +
+    selectItems("Liste de questions", "bankId", includeOriginal(eligible, item?.bankId, item?.bankName), item?.bankId);
+
+  showDialog(item ? "Modifier la partie" : "Générer une partie", inputName(item?.name) + selectors,
+    item ? "Enregistrer" : "Générer", async fields => {
+      const name = String(fields.get("name")).trim();
+      if (!name) throw new Error("Indiquez le nom de la partie.");
+      const existing = id ? find("games", id) : null;
+      if (id && !existing) throw new Error("Cette partie a été supprimée.");
+      if (existing && existing.status !== "ready" && !renameOnly) throw new Error("Cette partie a démarré sur un autre appareil. Rouvrez la fenêtre pour la renommer.");
+      const classId = String(fields.get("classId") || existing.classId);
+      const bankId = String(fields.get("bankId") || existing.bankId);
+      const klass = find("classes", classId);
+      const bank = find("banks", bankId);
+      const keepClass = existing?.classId === classId;
+      const keepBank = existing?.bankId === bankId;
+      if ((!keepClass && !klass) || (!keepBank && (!bank || bank.questions.length < 3))) {
+        throw new Error("Sélectionnez une classe et une liste d’au moins trois questions.");
+      }
+      const game = {
+        ...(existing || { id: uuid(), status: "ready" }), name, classId, bankId,
+        className: keepClass ? existing.className : klass.name,
+        bankName: keepBank ? existing.bankName : bank.name,
+        players: keepClass ? existing.players : klass.names.map(name => ({ id: uuid(), name, health: maxHealth, hidden: false })),
+        questions: keepBank ? existing.questions : structuredClone(bank.questions),
+        zones: keepBank ? existing.zones : assignZones(bank.questions),
+      };
+      const ok = await save(next => replace(next, "games", game), "Partie enregistrée.");
+      if (ok) location.hash = "#games/" + game.id;
+      return ok;
+    });
+}
+
+function remove(group, id) {
+  const item = find(group, id);
+  if (!item) return;
+  showDialog("Supprimer cet élément",
+    "<p>Confirmer la suppression de <strong>" + h(item.name) + "</strong> ?</p>", "Supprimer",
+    () => save(next => { next[group] = next[group].filter(candidate => candidate.id !== id); }, "Élément supprimé."));
+}
+
+function statusChange(id, status) {
+  const allowed = { ready: ["active"], active: ["paused", "finished"], paused: ["active", "finished"] };
+  return save(next => {
+    const game = next.games.find(candidate => candidate.id === id);
+    if (!game || !allowed[game.status]?.includes(status)) throw new Error("Cette action n’est plus disponible.");
+    game.status = status;
+  }, "État de la partie enregistré.");
+}
+
+function updatePlayer(action, playerId) {
+  const gameId = route().id;
+  return save(next => {
+    const game = next.games.find(item => item.id === gameId);
+    const player = game?.players.find(item => item.id === playerId);
+    if (!player || game.status !== "active") throw new Error("Reprenez la partie pour modifier cet élève.");
+    if (action === "life-down") player.health = Math.max(0, player.health - 1);
+    if (action === "life-up") player.health = Math.min(maxHealth, player.health + 1);
+    if (action === "conceal" && player.health > 0) player.hidden = !player.hidden;
+    if (player.health === 0) player.hidden = false;
+  }, "Suivi enregistré.");
+}
+
+document.addEventListener("click", event => {
+  const control = event.target.closest("[data-action]");
+  if (!control || writeInProgress) return;
+  const { action, id } = control.dataset;
+  if (action === "edit-classes") editClass(id);
+  if (action === "edit-banks") editBank(id);
+  if (action === "edit-games") editGame(id);
+  if (action.startsWith("delete-")) remove(action.slice(7), id);
+  if (action === "add-question" || action === "remove-question") {
+    questionDraft = readQuestions();
+    if (action === "add-question") questionDraft.push(newQuestion());
+    else questionDraft = questionDraft.filter(question => question.code !== id);
+    updateQuestionFields();
+    if (action === "add-question") dialog.querySelector(".question:last-child textarea").focus();
+  }
+  if (action === "pdf" || action === "answers") {
+    try { downloadPdf(find("games", id), action === "answers"); }
+    catch { toast("Le PDF n’a pas pu être généré.", true); }
+  }
+  if (action.startsWith("status-")) statusChange(id, action.slice(7));
+  if (action === "finish") showDialog("Terminer la partie", "<p>L’état final des élèves sera conservé.</p>", "Terminer", () => statusChange(id, "finished"));
+  if (["life-down", "life-up", "conceal"].includes(action)) updatePlayer(action, id);
+});
+
+function signIn() {
+  const returnTo = encodeURIComponent(location.pathname + location.search + location.hash);
+  app.innerHTML = '<main class="login"><div class="brand-mark">' + icon("bolt") +
+    '</div><h1>Battle Royale</h1><p>Connectez-vous pour retrouver votre espace professeur.</p><a class="btn primary" target="_top" href="/signin-with-chatgpt?return_to=' +
+    returnTo + '">Se connecter avec ChatGPT</a></main>';
+}
+
+let projectionText = "";
+let projectionData = null;
+const projectionId = new URLSearchParams(location.search).get("game");
+
+function fitProjection() {
+  const grid = document.querySelector(".projection-grid");
+  if (!grid || !projectionData?.players.length) return;
+  const count = projectionData.players.length;
+  const gap = 8;
+  const width = grid.clientWidth;
+  const height = grid.clientHeight;
+  const longestName = Math.max(...projectionData.players.map(player => Math.min(42, player.name.length)));
+  let best = { columns: 1, rows: count, size: 0 };
+  for (let columns = 1; columns <= count; columns++) {
+    const rows = Math.ceil(count / columns);
+    const cellWidth = (width - gap * (columns - 1)) / columns;
+    const cellHeight = (height - gap * (rows - 1)) / rows;
+    const size = Math.min(42, (cellWidth - 14) / Math.max(4, longestName * 0.30), (cellHeight - 8) / 3.65);
+    if (size > best.size) best = { columns, rows, size };
+  }
+  grid.style.setProperty("--columns", best.columns);
+  grid.style.setProperty("--rows", best.rows);
+  grid.style.setProperty("--player-font", Math.max(1, best.size) + "px");
+}
+
+async function project() {
+  try {
+    const { status, data } = await request("/api/projection/" + encodeURIComponent(projectionId || ""));
+    if (status === 401) {
+      signIn();
+      return;
+    }
+    if (status !== 200) {
+      if (status === 404) {
+        app.innerHTML = '<main class="login"><h1>Partie introuvable</h1><a class="btn outline" href="/#games">Revenir aux parties</a></main>';
+        return;
+      }
+      throw new Error(data.message);
+    }
+    const fingerprint = JSON.stringify(data);
+    if (fingerprint !== projectionText) {
+      projectionText = fingerprint;
+      projectionData = data;
+      document.title = data.title + " · Projection";
+      const inPlay = data.players.filter(player => player.health > 0).length;
+      app.innerHTML = '<main class="projection"><header class="projection-heading"><div class="projection-title"><span class="brand-mark">' + icon("bolt") +
+        '</span><h1>' + h(data.title) + '</h1></div><div class="projection-status"><span>' + inPlay + " / " + data.players.length + " en jeu</span>" +
+        badge(data.status) + button("Plein écran", "fullscreen", "", "subtle screen-btn", "full") + '</div></header><div class="projection-grid">' +
+        data.players.map(player => '<article class="project-player' + (player.health === 0 ? " eliminated" : "") + (player.hidden ? " concealed" : "") + '">' +
+          '<div class="project-name">' + h(player.name) + (player.hidden ? '<span role="img" aria-label="Caché" class="conceal-icon">' + icon("hidden") + "</span>" : "") +
+          "</div>" + hearts(player) + "</article>").join("") + '</div><p class="projection-offline" hidden>Connexion interrompue. Reconnexion en cours…</p></main>';
+      fitProjection();
+    }
+    app.querySelector(".projection-offline").hidden = true;
+  } catch {
+    const offline = app.querySelector(".projection-offline");
+    if (offline) offline.hidden = false;
+    else app.innerHTML = '<p class="loading">Connexion à la partie…</p>';
+  }
+  setTimeout(project, 2000);
+}
+
+async function refreshWorkspace(initial = false) {
+  if (writeInProgress || (!initial && document.visibilityState === "hidden")) return;
+  const startRevision = revision;
+  try {
+    const { status, data } = await request("/api/state");
+    if (status === 401) {
+      signIn();
+      return;
+    }
+    if (status !== 200) throw new Error(data.message);
+    if (!writeInProgress && revision === startRevision && (initial || data.revision > revision)) {
+      ({ revision, state, email } = data);
+      render();
+    }
+  } catch {
+    if (initial) app.innerHTML = '<main class="login"><h1>Connexion interrompue</h1><p>Votre espace n’a pas pu être chargé.</p><button class="btn primary" type="button" data-action="reload">Réessayer</button></main>';
+  }
+}
+
+if (location.pathname === "/projection") {
+  window.addEventListener("resize", fitProjection);
+  document.addEventListener("click", async event => {
+    if (!event.target.closest('[data-action="fullscreen"]')) return;
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+    } catch { toast("Le plein écran est indisponible sur ce navigateur.", true); }
+  });
+  project();
+} else {
+  let loaded = false;
+  window.addEventListener("hashchange", () => { if (loaded && app.querySelector(".topbar")) render(); });
+  document.addEventListener("click", event => {
+    if (event.target.closest('[data-action="reload"]')) location.reload();
+  });
+  await refreshWorkspace(true);
+  loaded = true;
+  setInterval(() => refreshWorkspace(), 5000);
+  document.addEventListener("visibilitychange", () => refreshWorkspace());
+}
