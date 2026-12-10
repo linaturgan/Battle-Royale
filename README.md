@@ -6,13 +6,13 @@ Application de révision en classe. Les listes sont classées par niveau de clas
 
 GitHub Pages héberge l’interface. Firebase Authentication connecte les comptes Google et Cloud Firestore sauvegarde les données. Les règles du dépôt réservent chaque espace au compte Google vérifié qui le possède. La tablette et l’ordinateur utilisent le même compte pour accéder à la même partie.
 
-1. Dans la [console Firebase](https://console.firebase.google.com/), créez ou sélectionnez un projet et ajoutez une application Web. Récupérez son objet de configuration Web.
+1. Dans la [console Firebase](https://console.firebase.google.com/project/battle-royale-1db7c/overview), ouvrez le projet Battle Royale.
 2. Dans **Authentication**, activez le fournisseur **Google**. Sous **Settings → Authorized domains**, ajoutez `linaturgan.github.io` (sans chemin).
 3. Dans **Firestore Database**, créez la base en mode production, dans une région adaptée à votre établissement. Déployez les règles et la configuration des index avec `firebase deploy --only firestore --project ID_DU_PROJET`, ou publiez le contenu de `firestore.rules` depuis la console Firebase et appliquez les exemptions d’index pour `payload`.
-4. Dans **Settings → Secrets and variables → Actions → Variables** du dépôt GitHub, créez `FIREBASE_WEB_CONFIG` avec l’objet de configuration au format JSON. N’utilisez aucune clé de compte de service.
+4. La compilation utilise la configuration Web publique de `firebase-web.json`. Un autre projet peut fournir sa configuration via la variable GitHub Actions `FIREBASE_WEB_CONFIG`.
 5. Dans **Settings → Pages**, choisissez **GitHub Actions** comme source. Relancez le workflow **Publier Battle Royale**. Il se lance aussi à chaque push sur `main`.
 
-Le site est servi à l’adresse [linaturgan.github.io/Battle-Royale](https://linaturgan.github.io/Battle-Royale/). Sans configuration Firebase, il indique que la connexion est en attente. L’ancien site ChatGPT conserve sa propre base.
+Le site est servi à l’adresse [linaturgan.github.io/Battle-Royale](https://linaturgan.github.io/Battle-Royale/). L’ancien site ChatGPT conserve sa propre base.
 
 ## Aperçu local
 
