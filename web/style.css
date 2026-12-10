@@ -154,16 +154,18 @@ input[type=file]::file-selector-button { color: var(--text); padding: 5px 8px; b
 .arena-objective > div { max-width: 100%; padding: 5px 9px; color: #fff1d2; background: #211a2be8; border: 1px solid #d6a957; border-radius: 8px; box-shadow: 0 4px 18px #131022d9; }
 .arena-objective span { display: block; color: #ffce84; font-size: clamp(.55rem, 1vw, .7rem); font-weight: 800; letter-spacing: .085em; text-transform: uppercase; }
 .arena-objective strong { display: block; font-size: clamp(.68rem, 1.35vw, .96rem); line-height: 1.19; }
-.project-player { position: absolute; left: var(--position-x, 50%); top: var(--position-y, 50%); width: var(--player-width, 110px); transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: .21em; font-size: var(--player-font, 18px); line-height: 1.08; }
+.project-player { position: absolute; left: var(--position-x, 50%); top: var(--position-y, 50%); width: var(--player-width, 110px); transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: .14em; font-size: var(--player-font, 18px); line-height: 1.08; }
 .projection-absent-label { color: #e2e8f4; font-size: .75em; text-shadow: 0 2px 4px #070d1d; }
 .project-avatar { position: relative; padding-inline: .2em; }
-.project-avatar .avatar-icon { width: 1.23em; height: 1.13em; font-size: 2.55em; border: 0; border-radius: 0; background: none; filter: drop-shadow(0 .09em .08em #080d22d9); }
-.project-name { width: 100%; padding: .04em .07em; text-align: center; font-weight: 750; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-shadow: 0 1px 3px #070d1d, 0 1px 6px #070d1d; }
-.project-player .hearts { margin: 0; gap: .12em; font-size: .88em; filter: drop-shadow(0 1px 2px #070d1d); }
+.project-avatar .avatar-icon { width: 1.18em; height: 1.07em; font-size: 3.2em; border: 0; border-radius: 0; background: none; filter: drop-shadow(0 .09em .08em #080d22d9); }
+.project-name { width: 100%; padding: .04em .07em; text-align: center; font-size: .8em; font-weight: 750; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-shadow: 0 1px 3px #070d1d, 0 1px 6px #070d1d; }
+.project-player:not(.absent) .project-avatar { margin-bottom: .25em; }
+.project-avatar .hearts { position: absolute; bottom: 0; left: 50%; transform: translate(-50%, 24%); margin: 0; gap: .08em; font-size: 1em; filter: drop-shadow(0 1px 2px #070d1d); }
+.project-avatar .hearts .icon { stroke: #1b1729; stroke-width: 1.9; }
 .conceal-icon { position: absolute; top: 0; right: 0; transform: translate(35%, -20%); display: grid; place-items: center; width: 1.55em; height: 1.55em; border: max(1px, .085em) solid #fff; border-radius: 50%; color: #fff; background: #574581; }
 .project-player:has(.resurrection-ribbon) { opacity: 1; }
 .project-player:has(.resurrection-ribbon) :is(.avatar-icon, .project-name, .hearts) { opacity: .46; }
-.resurrection-ribbon { position: absolute; top: 55%; left: 50%; width: max-content; transform: translate(-50%, -50%) rotate(-7deg); padding: .25em .34em; font-weight: 850; font-size: .72em; line-height: 1.04; text-align: center; color: #372109; background: #ffce92; border-radius: .24em; box-shadow: 0 2px 6px #101624a8; }
+.resurrection-ribbon { position: absolute; top: 51%; left: 50%; width: max-content; transform: translate(-50%, -50%) rotate(-7deg); padding: .25em .34em; font-weight: 850; font-size: .72em; line-height: 1.04; text-align: center; color: #372109; background: #ffce92; border-radius: .24em; box-shadow: 0 2px 6px #101624a8; }
 .projection-offline { position: fixed; inset: auto 0 0; background: #643847; color: white; text-align: center; }
 @media (max-width: 940px) {
   .top-inner { gap: 10px; }

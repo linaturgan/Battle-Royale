@@ -729,12 +729,12 @@ function projectionPlayer(player, avatar, gameStatus) {
   const concealed = player.hidden && !player.absent;
   const eliminated = !player.absent && player.health === 0;
   const stateClass = player.absent ? " absent" : eliminated ? " eliminated" : concealed ? " concealed" : "";
-  const status = player.absent ? '<span class="projection-absent-label">Absent</span>' : hearts(player);
   return '<article class="project-player' + stateClass + '" data-tone="' + h(avatar.tone) + '">' +
-    '<div class="project-avatar">' + avatarIcon(avatar) +
+    '<div class="project-name">' + h(player.name) + '</div><div class="project-avatar">' + avatarIcon(avatar) +
     (concealed ? '<span role="img" aria-label="Caché" class="conceal-icon">' + icon("hidden") + '</span>' : '') +
     (eliminated && gameStatus !== "finished" ? '<span class="resurrection-ribbon">Tente de<br>ressusciter</span>' : '') +
-    '</div><div class="project-name">' + h(player.name) + '</div>' + status + '</article>';
+    (player.absent ? "" : hearts(player)) + '</div>' +
+    (player.absent ? '<span class="projection-absent-label">Absent</span>' : "") + '</article>';
 }
 
 function renderProjection({ status, data }) {
