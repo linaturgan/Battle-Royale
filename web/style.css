@@ -183,6 +183,7 @@ input[type=file]::file-selector-button { color: var(--text); padding: 5px 8px; b
   .hero-copy { padding: 28px 20px 18px; }
   .hero-picture { padding: 0 14px 14px; }
   .dashboard-hero .hero-picture img { width: min(100%, 200px); }
+  .dashboard-hero .hero-copy > .btn { display: flex; width: fit-content; margin-inline: auto; }
   .hero p { max-width: 300px; }
   .welcome-hero { text-align: center; }
   .welcome-hero .hero-copy { padding: 30px 18px 22px; }
@@ -191,7 +192,7 @@ input[type=file]::file-selector-button { color: var(--text); padding: 5px 8px; b
   .overview-card { padding: 10px; }
   .overview-card .btn { font-size: .78rem; padding: 5px; width: 100%; }
   .overview-card h2 { min-height: 2.55em; font-size: .84rem; }
-  .overview-card .metric { font-size: 2rem; }
+  .overview-card .metric { font-size: 2rem; text-align: center; }
   .page-heading { align-items: flex-start; flex-wrap: wrap; }
   .rows li { flex-wrap: wrap; padding-inline: 14px; }
   .row-actions { max-width: 100%; }
