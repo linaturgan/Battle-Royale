@@ -1,4 +1,4 @@
-import { levels, questionSections } from "./domain.js";
+import { gameStatus, levels, questionSections, studentOrder } from "./domain.js";
 
 const pageWidth = 595;
 const pageHeight = 842;
@@ -291,15 +291,129 @@ function correctionSheet(game) {
   return imagePdf(pages);
 }
 
+export function makeAssessment(game) {
+  if (!game || gameStatus(game) !== "finished") throw new Error("Terminez la partie pour télécharger le bilan.");
+
+  const canvas = document.createElement("canvas");
+  canvas.width = pageWidth * scale;
+  canvas.height = pageHeight * scale;
+  const ctx = canvas.getContext("2d", { alpha: false });
+  ctx.scale(scale, scale);
+  const write = writer(ctx);
+  const pages = [];
+  const width = pageWidth - 2 * margin;
+  const questions = questionSections(game).flatMap(section => section.questions)
+    .sort((a, b) => (a.topic || "").localeCompare(b.topic || "", "fr", { numeric: true }) ||
+      a.code.localeCompare(b.code, "fr", { numeric: true }));
+  const bottom = 755;
+  const lineHeight = 15;
+
+  function startPage(player, continued) {
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, pageWidth, pageHeight);
+    ctx.fillStyle = "#202b43";
+    ctx.fillRect(margin, 36, width, 105);
+    ctx.fillStyle = "#efa560";
+    ctx.fillRect(margin, 36, 4, 105);
+    write("BATTLE ROYALE   /   BILAN INDIVIDUEL" + (continued ? "   /   SUITE" : ""), margin + 16, 57, 10, "#ffd2a2", true);
+    write(player.name, margin + 16, 93, 28, "#fff", true, width - 32);
+    write(game.className + "  ·  " + game.name, margin + 16, 121, 12, "#dce6f6", false, width - 32);
+  }
+
+  function storePage() {
+    ctx.fillStyle = "#d8dfe8";
+    ctx.fillRect(margin, 777, width, 1);
+    write("Bilan établi à partir des réponses enregistrées pendant la manche.", margin, 794, 9, muted);
+    if (!game.answerTrackingComplete) write("Historique partiel : les anciennes erreurs n’ont pas été enregistrées.", margin, 809, 9, muted);
+    write(String(pages.length + 1), pageWidth - margin - 14, 809, 9, muted);
+    pages.push(jpegBytes(canvas));
+  }
+
+  for (const index of studentOrder(game.players.map(player => player.name))) {
+    const player = game.players[index];
+    startPage(player, false);
+    if (player.absent) {
+      write("Élève absent", margin, 180, 17, ink, true);
+      write("Aucune observation pour cette manche.", margin, 204, 12, muted);
+      storePage();
+      continue;
+    }
+
+    const solved = new Set(game.solvedQuestions?.[player.id] ?? []);
+    const errors = game.wrongAnswers?.[player.id] ?? {};
+    const observed = questions.filter(question => solved.has(question.code) || errors[question.code] > 0);
+    const successes = observed.filter(question => solved.has(question.code)).length;
+    const metrics = [
+      [successes, "Réussies", "#e7f5ee", "#21684f"],
+      [observed.length - successes, "À retravailler", "#fceee4", "#9b411f"],
+      [questions.length - observed.length, "Sans réponse enregistrée", "#eef2f8", "#3b516f"],
+    ];
+    const cardWidth = (width - 16) / 3;
+    for (const [i, [count, label, tint, color]] of metrics.entries()) {
+      const x = margin + i * (cardWidth + 8);
+      ctx.beginPath();
+      ctx.roundRect(x, 158, cardWidth, 64, 8);
+      ctx.fillStyle = tint;
+      ctx.fill();
+      write(String(count), x + 12, 187, 24, color, true);
+      write(label, x + 12, 207, 10, color, true, cardWidth - 24);
+    }
+
+    if (!observed.length) {
+      write("Aucune réponse enregistrée pour cet élève.", margin, 253, 13, muted);
+      storePage();
+      continue;
+    }
+    write("Détail des réponses enregistrées", margin, 255, 17, ink, true);
+    let y = 266;
+    for (const question of observed) {
+      const count = errors[question.code] ?? 0;
+      const errorsLabel = count + (count === 1 ? " erreur" : " erreurs");
+      const correct = solved.has(question.code);
+      const result = correct ? (count ? "Réussie après " + errorsLabel : "Réussie") : "À retravailler · " + errorsLabel;
+      const metadata = [question.code, levels[question.level], question.topic].filter(Boolean).join("  ·  ");
+      ctx.font = "12px Arial, sans-serif";
+      const lines = wrap(ctx, question.prompt, width - 24);
+      let offset = 0;
+      do {
+        if (y + 61 > bottom) {
+          storePage();
+          startPage(player, true);
+          y = 159;
+        }
+        const shown = lines.slice(offset, offset + Math.floor((bottom - y - 46) / lineHeight));
+        const height = 46 + shown.length * lineHeight;
+        ctx.fillStyle = correct ? "#f2f8f5" : "#fcf3ed";
+        ctx.fillRect(margin, y, width, height);
+        write(result + (offset ? " (suite)" : ""), margin + 12, y + 16, 11, correct ? "#21684f" : "#9b411f", true, width - 24);
+        write(metadata, margin + 12, y + 33, 10, muted, false, width - 24);
+        shown.forEach((line, i) => write(line, margin + 12, y + 48 + i * lineHeight, 12));
+        offset += shown.length;
+        y += height + 6;
+      } while (offset < lines.length);
+    }
+    storePage();
+  }
+  return imagePdf(pages);
+}
+
 export function makePdf(game, answers = false) {
   return answers ? correctionSheet(game) : pupilSheet(game);
 }
 
 export function downloadPdf(game, answers) {
-  const url = URL.createObjectURL(makePdf(game, answers));
+  download(makePdf(game, answers), (answers ? "Corrigé" : "Fiche de jeu"), game.name);
+}
+
+export function downloadAssessment(game) {
+  download(makeAssessment(game), "Bilan", game.name);
+}
+
+function download(pdf, title, name) {
+  const url = URL.createObjectURL(pdf);
   const link = document.createElement("a");
   link.href = url;
-  link.download = (answers ? "Corrigé - " : "Fiche de jeu - ") + game.name.replace(/[\\/:*?"<>|]+/g, " ") + ".pdf";
+  link.download = title + " - " + name.replace(/[\\/:*?"<>|]+/g, " ") + ".pdf";
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

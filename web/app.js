@@ -4,7 +4,7 @@ import {
   isPlayerHidden, levels, maxHealth, numberQuestions, playerAvatars, questionSections, questionTextLimit,
   recordAnswer, restartGame, resurrectionQuestionCount, statuses, studentOrder, zones,
 } from "./domain.js";
-import { checkPupilSheet, downloadPdf } from "./pdf.js";
+import { checkPupilSheet, downloadAssessment, downloadPdf } from "./pdf.js";
 import { arenaLayout } from "./arena.js";
 import { createArenaAudio } from "./arena-audio.js";
 
@@ -165,7 +165,8 @@ function rows(group, showDownloads = false) {
       h(item.className) + " · " + h(item.bankName) + " · " + plural(item.players.length, "élève");
     const downloads = showDownloads && isGame ?
       button("PDF élèves", "pdf", item.id, "outline", "download") +
-      button("Corrigé prof (PDF)", "answers", item.id, "outline", "download") : "";
+      button("Corrigé prof (PDF)", "answers", item.id, "outline", "download") +
+      (status === "finished" ? button("Bilan (PDF)", "assessment", item.id, "outline", "download") : "") : "";
     return (showDownloads ? '<li class="game-list-row">' : '<li>') + '<div class="row-text"><div class="row-name">' +
       h(item.name) + (isGame ? badge(status) : "") + '</div><div class="muted">' + detail + '</div></div><div class="row-actions">' +
       (isGame ? link(status === "paused" || status === "active" ? "Reprendre la partie" : "Ouvrir", "#games/" + item.id, "subtle") : "") +
@@ -280,7 +281,8 @@ function gamePage(game, view, now) {
     heading(h(game.name), h(game.className) + " · " + h(game.bankName)) + '</div>' + badge(status) + '</div><div class="game-tools">' + statusButton +
     button("Règles du jeu", "rules", game.id, "outline", "cards") +
     '<a class="btn outline" href="./?game=' + game.id + '" target="_blank" rel="noopener">' + icon("monitor") + "Afficher au tableau</a>" +
-    button("Fiche élèves (PDF)", "pdf", game.id, "outline", "download") + '</div>' + gameTabs + '<div class="game-timing">' + turnBanner(turn, time) + matchClock(game, status, time) + '</div>';
+    button("Fiche élèves (PDF)", "pdf", game.id, "outline", "download") +
+    (completed ? button("Bilan (PDF)", "assessment", game.id, "outline", "download") : "") + '</div>' + gameTabs + '<div class="game-timing">' + turnBanner(turn, time) + matchClock(game, status, time) + '</div>';
   if (correction) return tools + correctionPage(game);
   const availableZones = zones.map((_, index) => game.zones[index]?.length > 0);
   return tools + '<section class="panel"><div class="panel-heading"><div><h2>Suivi des élèves</h2><p class="muted">' +
@@ -641,7 +643,7 @@ function editGame(id) {
       if (!keepClass) ensureUnchanged(state, "classes", classes.find(candidate => candidate.id === classId));
       const banks = bankIds.map(bankId => find("banks", bankId));
       if (!keepQuestions && banks.some(bank => !bank)) throw new Error("Décochez les listes supprimées pour modifier la sélection.");
-      const pool = keepQuestions ? existing.questions : [...new Map(banks.flatMap(bank => bank.questions).map(question => [question.code, question])).values()];
+      const pool = keepQuestions ? existing.questions : [...new Map(banks.flatMap(bank => bank.questions.map(question => [question.code, { ...question, topic: bank.chapter || bank.name }]))).values()];
       const assigned = keepQuestions ? existing.zones : assignZones(pool, counts);
       const used = new Set(assigned.flat());
       const questions = keepQuestions ? pool : pool.filter(question => used.has(question.code));
@@ -698,6 +700,7 @@ function statusChange(id, status) {
       }
       delete game.clockStoppedAt;
     }
+    if (game.status === "ready" && status === "active") game.answerTrackingComplete = true;
     if (status === "active" && (game.status === "ready" || !game.playStartedAt)) game.playStartedAt = now;
     if (status === "paused" || status === "finished") game.clockStoppedAt ||= now;
     game.status = status;
@@ -844,14 +847,18 @@ document.addEventListener("click", event => {
     updateQuestionFields();
     if (action === "add-question") dialog.querySelector(".question:last-child textarea").focus();
   }
-  if (action === "pdf" || action === "answers") {
-    try { downloadPdf(find("games", id), action === "answers"); }
+  if (action === "pdf" || action === "answers" || action === "assessment") {
+    try {
+      const game = find("games", id);
+      if (action === "assessment") downloadAssessment(game);
+      else downloadPdf(game, action === "answers");
+    }
     catch (error) { toast(error.message || "Le PDF n’a pas pu être généré.", true); }
   }
   if (action === "rules") showRules(find("games", id));
   if (action.startsWith("status-")) statusChange(id, action.slice(7));
   if (action === "restart") showDialog("Recommencer la partie",
-    "<p>Chaque élève repart avec trois cœurs. Les réponses validées, les pénalités et les décomptes sont réinitialisés.</p>",
+    "<p>Chaque élève repart avec trois cœurs. Les réponses, les pénalités et les décomptes sont réinitialisés. Téléchargez le bilan de cette manche avant de recommencer si vous souhaitez le conserver.</p>",
     "Recommencer", () => save(next => restartGame(next.games.find(game => game.id === id)), "La partie a recommencé."));
   if (action === "finish") showDialog("Terminer la partie", "<p>L’état final des élèves sera conservé.</p>", "Terminer", () => statusChange(id, "finished"));
   if (action === "answer-zone") showAnswerZone(route().id, id, Number(control.dataset.zone));

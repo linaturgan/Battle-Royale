@@ -110,6 +110,8 @@ export function restartGame(game, now = Date.now()) {
   game.playStartedAt = now;
   delete game.clockStoppedAt;
   delete game.solvedQuestions;
+  delete game.wrongAnswers;
+  game.answerTrackingComplete = true;
   for (const player of game.players) {
     player.health = maxHealth;
     player.hidden = false;
@@ -186,6 +188,9 @@ export function recordAnswer(game, playerId, zone, code, correct, targetId, now 
   if (solved.includes(code)) throw new Error("Cet élève a déjà réussi cette question.");
   if (isPlayerBlocked(player, game, now)) throw new Error("Cet élève est encore bloqué.");
   if (!correct) {
+    game.wrongAnswers ??= {};
+    const errors = game.wrongAnswers[playerId] ??= {};
+    errors[code] = (errors[code] ?? 0) + 1;
     if (!player.penaltyExempt) player.blockedUntil = now + answerBlockDuration;
     return;
   }
