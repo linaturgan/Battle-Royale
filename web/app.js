@@ -603,7 +603,7 @@ function readGameTiming(fields) {
 function gameSettings(item) {
   const counts = item ? zones.slice(0, 3).map((_, index) => item.zones[index]?.length || 0) : defaultQuestionCounts;
   return '<fieldset class="game-settings"><legend>Réglages de la partie</legend><div class="game-settings-fields">' +
-    zones.slice(0, 3).map((zone, index) => '<label>' + zone.title +
+    zones.slice(0, 3).map((zone, index) => '<label>' + zone.title + ' (nombre de questions)' +
       '<input type="number" min="0" step="1" required name="zone-' + index + '" value="' + counts[index] + '"></label>').join("") +
     timingFields(item) + '</div>' + progressiveOption(item) +
     '<p class="field-help">Ressusciter comprend 3 questions : 1 moyenne et 2 difficiles.</p>' +
