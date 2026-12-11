@@ -1,6 +1,6 @@
 import {
   answerBlockDuration, answerGroups, answerRestriction, answerTurn, assignZones, canBeAttacked, canUseZone, defaultHideMinutes, defaultQuestionCounts,
-  detectChapterNumber, gameTime, gradeCode, importNames, importQuestions, isPlayerBlocked,
+  detectChapterNumber, gameDeadline, gameStatus, gameTime, gradeCode, importNames, importQuestions, isPlayerBlocked,
   isPlayerHidden, levels, maxHealth, numberQuestions, playerAvatars, questionSections, questionTextLimit,
   recordAnswer, resurrectionQuestionCount, statuses, studentOrder, zones,
 } from "./domain.js";
@@ -141,6 +141,7 @@ function link(label, href, css = "", symbol = "") {
 }
 
 function rows(group, showDownloads = false) {
+  const now = Date.now();
   const collection = state[group];
   if (!collection.length) {
     const content = {
@@ -153,6 +154,7 @@ function rows(group, showDownloads = false) {
   }
   return '<ul class="rows">' + collection.map(item => {
     const isGame = group === "games";
+    const status = isGame ? gameStatus(item, now) : null;
     const detail = group === "classes" ? plural(item.names.length, "élève") :
       group === "banks" ? [h(bankMetadata(item)), plural(item.questions.length, "question")].filter(Boolean).join(" · ") :
       h(item.className) + " · " + h(item.bankName) + " · " + plural(item.players.length, "élève");
@@ -160,8 +162,8 @@ function rows(group, showDownloads = false) {
       button("PDF élèves", "pdf", item.id, "outline", "download") +
       button("Corrigé prof (PDF)", "answers", item.id, "outline", "download") : "";
     return (showDownloads ? '<li class="game-list-row">' : '<li>') + '<div class="row-text"><div class="row-name">' +
-      h(item.name) + (isGame ? badge(item.status) : "") + '</div><div class="muted">' + detail + '</div></div><div class="row-actions">' +
-      (isGame ? link(item.status === "paused" || item.status === "active" ? "Reprendre la partie" : "Ouvrir", "#games/" + item.id, "subtle") : "") +
+      h(item.name) + (isGame ? badge(status) : "") + '</div><div class="muted">' + detail + '</div></div><div class="row-actions">' +
+      (isGame ? link(status === "paused" || status === "active" ? "Reprendre la partie" : "Ouvrir", "#games/" + item.id, "subtle") : "") +
       downloads +
       button("Modifier", "edit-" + group, item.id, "quiet") +
       button("Supprimer", "delete-" + group, item.id, "quiet danger") + "</div></li>";
@@ -204,26 +206,36 @@ function turnBanner(turn, time) {
   return '<div class="turn-banner turn-' + turn.key + '"><span>' + turn.label + '</span>' + countdown(turn.endsAt, time) + '</div>';
 }
 
+function matchClock(game, status, time) {
+  if (!(game.durationMinutes > 0)) return "";
+  const deadline = gameDeadline(game);
+  const elapsed = deadline !== null && time >= deadline;
+  const label = elapsed ? "Temps écoulé" : status === "finished" ? "Partie terminée" :
+    status === "paused" ? "En pause" : "Temps de jeu";
+  const digits = elapsed ? "0:00" : status === "finished" ? "" :
+    deadline === null ? countdownText(Math.round(game.durationMinutes * 60_000), 0) : countdown(deadline, time);
+  return '<div class="match-clock"><span>' + label + '</span>' + (digits ? '<strong>' + digits + '</strong>' : '') + '</div>';
+}
+
 const zoneIcons = ["bolt", "hidden", "heart", "plus"];
 
-function playerRow(player, { active, avatar, restriction, time, availableZones }) {
-  const status = player.absent ? '<span class="badge">Absent</span>' :
-    player.health === 0 ? '<span class="badge">Éliminé</span>' :
+function playerRow(player, { active, canTogglePenalty, avatar, restriction, time, availableZones }) {
+  const status = player.health === 0 ? '<span class="badge">Éliminé</span>' :
     player.hidden ? '<span class="badge hidden-label">' + icon("hidden") + "Caché" + countdown(player.hiddenUntil, time) + "</span>" : "";
   const blocked = player.blocked ? '<span class="badge blocked-label">' + icon("close") + "Bloqué" + countdown(player.blockedUntil, time) + "</span>" :
     restriction ? '<span class="badge blocked-label">' + icon("close") + "Attend son tour" + countdown(restriction.until, time) + "</span>" : "";
-  const style = player.absent ? "absent" : player.health === 0 ? "eliminated" : "";
-  const detail = '<div class="row-text player-identity">' +
-    (player.absent ? "" : '<span class="' + style + '">' + avatarIcon(avatar) + '</span>') +
+  const style = player.health === 0 ? "eliminated" : "";
+  const detail = '<div class="row-text player-identity"><span class="' + style + '">' + avatarIcon(avatar) + '</span>' +
     '<div class="row-name"><span class="' + style + '">' + h(player.name) + '</span>' + status + blocked + '</div></div>';
-  if (player.absent) return "<li>" + detail + "</li>";
   const actionButtons = zones.map((zone, index) =>
     '<button type="button" class="btn zone-action zone-' + index + '" data-action="answer-zone" data-id="' + h(player.id) +
     '" data-zone="' + index + '"' + (!active || player.blocked || !availableZones[index] || !canUseZone(player, index) ? " disabled" : "") +
     '>' + icon(zoneIcons[index]) + zone.title + '</button>').join("");
-  const offTurn = active && !player.blocked && restriction
+  const offTurn = active && !player.penaltyExempt && !player.blocked && restriction
     ? button("Erreur hors tour", "wrong", player.id, "wrong-answer", "close") : "";
-  return "<li>" + detail + '<div class="row-actions player-actions">' + hearts(player) + actionButtons + offTurn + "</div></li>";
+  const penalty = canTogglePenalty ? button(player.penaltyExempt ? "Réactiver le blocage" : "Désactiver le blocage",
+    "toggle-penalty", player.id, player.penaltyExempt ? "penalty-exempt outline" : "quiet") : "";
+  return "<li>" + detail + '<div class="row-actions player-actions">' + hearts(player) + actionButtons + offTurn + penalty + "</div></li>";
 }
 
 function correctionPage(game) {
@@ -238,12 +250,14 @@ function correctionPage(game) {
 
 function gamePage(game, view, now) {
   const time = gameTime(game, now);
+  const status = gameStatus(game, now);
   const turn = answerTurn(game, now);
   const groups = turn.endsAt ? answerGroups(game.players) : new Map();
-  const active = game.status === "active";
-  const next = { ready: ["Démarrer la partie", "active"], active: ["Mettre en pause", "paused"], paused: ["Reprendre la partie", "active"] }[game.status];
+  const active = status === "active";
+  const canTogglePenalty = active || status === "paused";
+  const next = { ready: ["Démarrer la partie", "active"], active: ["Mettre en pause", "paused"], paused: ["Reprendre la partie", "active"] }[status];
   const statusButton = next ? button(next[0], "status-" + next[1], game.id, "primary", next[1] === "active" ? "play" : "") : "";
-  const completed = game.status === "finished";
+  const completed = status === "finished";
   const present = game.players.filter(player => !player.absent);
   const remaining = present.filter(player => player.health > 0).length;
   const absences = game.players.length - present.length;
@@ -254,22 +268,23 @@ function gamePage(game, view, now) {
     (correction ? "" : ' aria-current="page"') + '>Suivi des élèves</a><a class="btn" href="' + gameHref + '/corrige"' +
     (correction ? ' aria-current="page"' : "") + '>Corrigé prof</a></div>';
   const tools = '<div class="back">' + link("Toutes les parties", "#games", "quiet") + '</div><div class="page-heading"><div>' +
-    heading(h(game.name), h(game.className) + " · " + h(game.bankName)) + '</div>' + badge(game.status) + '</div><div class="game-tools">' + statusButton +
+    heading(h(game.name), h(game.className) + " · " + h(game.bankName)) + '</div>' + badge(status) + '</div><div class="game-tools">' + statusButton +
     button("Règles du jeu", "rules", game.id, "outline", "cards") +
     '<a class="btn outline" href="./?game=' + game.id + '" target="_blank" rel="noopener">' + icon("monitor") + "Afficher au tableau</a>" +
-    button("Fiche élèves (PDF)", "pdf", game.id, "outline", "download") + '</div>' + gameTabs + turnBanner(turn, time);
+    button("Fiche élèves (PDF)", "pdf", game.id, "outline", "download") + '</div>' + gameTabs + '<div class="game-timing">' + turnBanner(turn, time) + matchClock(game, status, time) + '</div>';
   if (correction) return tools + correctionPage(game);
   const availableZones = zones.map((_, index) => game.zones[index]?.length > 0);
   return tools + '<section class="panel"><div class="panel-heading"><div><h2>Suivi des élèves</h2><p class="muted">' +
     plural(remaining, "élève en jeu", "élèves en jeu") + " sur " + present.length +
     (absences ? " · " + plural(absences, "absent") : "") + "</p></div>" +
-    (active || game.status === "paused" ? button("Terminer la partie", "finish", game.id, "quiet danger") : "") +
-    "</div>" + (!active && !completed ? '<p class="play-hint">' + (game.status === "paused" ? "Reprenez la partie pour modifier les points de vie." : "Démarrez la partie pour activer les commandes.") + "</p>" : "") +
+    (canTogglePenalty ? button("Terminer la partie", "finish", game.id, "quiet danger") : "") +
+    "</div>" + (!active && !completed ? '<p class="play-hint">' + (status === "paused" ? "Reprenez la partie pour modifier les points de vie." : "Démarrez la partie pour activer les commandes.") + "</p>" : "") +
     '<ul class="rows player-rows">' + studentOrder(game.players.map(player => player.name)).map(index => {
       const player = game.players[index];
+      if (player.absent) return "";
       const group = groups.get(player.id);
-      return playerRow({ ...player, hidden: isPlayerHidden(player, game, now), blocked: isPlayerBlocked(player, game, now) },
-        { active, avatar: player.avatar || avatars[index], restriction: answerRestriction(player, game, group, now), time, availableZones });
+      return playerRow({ ...player, hidden: !completed && isPlayerHidden(player, game, now), blocked: !completed && isPlayerBlocked(player, game, now) },
+        { active, canTogglePenalty, avatar: player.avatar || avatars[index], restriction: answerRestriction(player, game, group, now), time, availableZones });
     }).join("") + "</ul></section>";
 }
 
@@ -296,14 +311,20 @@ function render() {
       '<a href="/signout-with-chatgpt?return_to=/" target="_top">Déconnexion</a>') + "</div></div></header>" +
     '<main class="shell">' + content + "</main>";
   scheduleGameClock(game, render, now);
+  if (!game && (tab === "games" || tab === "home")) {
+    const nextEnd = Math.min(...state.games.filter(item => item.status === "active")
+      .map(gameDeadline).filter(deadline => deadline > now));
+    if (Number.isFinite(nextEnd)) gameTimer = setTimeout(render, Math.min(2_147_483_647, nextEnd - now + 10));
+  }
 }
 
 function showDialog(title, body, submitLabel, handler, actions) {
   const submit = actions ?? '<button class="btn primary" type="submit">' + submitLabel + "</button>";
+  const cancel = '<button class="btn outline" type="button" data-close>Annuler</button>';
   dialog.innerHTML = '<form><div class="dialog-heading"><h2 id="dialog-title">' + title +
     '</h2><button class="icon-button" type="button" aria-label="Fermer" data-close>' + icon("close") + "</button></div>" +
-    '<div class="dialog-body">' + body + '</div><p class="dialog-notice" role="alert" hidden></p><div class="dialog-actions"><button class="btn outline" type="button" data-close>Annuler</button>' +
-    submit + "</div></form>";
+    '<div class="dialog-body">' + body + '</div><p class="dialog-notice" role="alert" hidden></p><div class="dialog-actions">' +
+    (actions ? submit + cancel : cancel + submit) + "</div></form>";
   for (const close of dialog.querySelectorAll("[data-close]")) close.onclick = () => dialog.close();
   dialog.querySelector("form").onsubmit = async event => {
     event.preventDefault();
@@ -514,7 +535,9 @@ function gameSettings(item) {
     zones.slice(0, 3).map((zone, index) => '<label>' + zone.title +
       '<input type="number" min="0" step="1" required name="zone-' + index + '" value="' + counts[index] + '"></label>').join("") +
     '<label>Cachette (minutes)<input type="number" min="0.01" step="any" name="hideMinutes" required value="' +
-    h(item?.hideMinutes ?? defaultHideMinutes) + '"></label></div>' +
+    h(item?.hideMinutes ?? defaultHideMinutes) + '"></label>' +
+    '<label>Temps de jeu (minutes)<input type="number" min="0.1" step="any" name="durationMinutes" placeholder="Facultatif" value="' +
+    h(item?.durationMinutes) + '"></label></div>' +
     '<label class="progressive-option"><input type="checkbox" name="progressiveStart"' + (item?.progressiveStart !== false ? " checked" : "") +
     '><span>Démarrage progressif <small class="field-help">Tours de parole pendant les cinq premières minutes</small></span></label>' +
     '<p class="field-help">Ressusciter comprend 3 questions : 1 moyenne et 2 difficiles.</p>' +
@@ -594,6 +617,11 @@ function editGame(id) {
       const counts = defaultQuestionCounts.map((_, index) => Number(fields.get("zone-" + index)));
       const hideMinutes = Number(fields.get("hideMinutes"));
       const progressiveStart = fields.has("progressiveStart");
+      const durationInput = fields.get("durationMinutes");
+      const durationMinutes = durationInput === "" ? null : Number(durationInput);
+      if (durationMinutes !== null && (durationMinutes < 0.1 || !Number.isSafeInteger(Math.round(durationMinutes * 60_000)))) {
+        throw new Error("Indiquez un temps de jeu valide, ou laissez ce champ vide.");
+      }
       if (counts.some(count => !Number.isSafeInteger(count) || count < 0)) throw new Error("Indiquez un nombre entier de questions pour chaque action.");
       if (!Number.isFinite(hideMinutes * 60_000) || hideMinutes <= 0) throw new Error("Indiquez une durée de cachette supérieure à zéro.");
       const klass = find("classes", classId);
@@ -618,7 +646,7 @@ function editGame(id) {
         bankIds: keepBanks ? gameBankIds(existing) : bankIds, bankNames, bankName: bankNames.join(" / "),
         className: keepClass ? existing.className : klass.name,
         players: players.map((player, index) => ({ ...player, absent: absent.has(String(index)), avatar: player.avatar || avatars[index] })),
-        questions, hideMinutes, progressiveStart,
+        questions, hideMinutes, progressiveStart, durationMinutes,
         zones: assigned,
       };
       if (!keepQuestions) checkPupilSheet(game);
@@ -644,8 +672,8 @@ function statusChange(id, status) {
   const allowed = { ready: ["active"], active: ["paused", "finished"], paused: ["active", "finished"] };
   return save(next => {
     const game = next.games.find(candidate => candidate.id === id);
-    if (!game || !allowed[game.status]?.includes(status)) throw new Error("Cette action n’est plus disponible.");
     const now = Date.now();
+    if (!game || !allowed[gameStatus(game, now)]?.includes(status)) throw new Error("Cette action n’est plus disponible.");
     if (game.status === "ready" && status === "active") game.playStartedAt = now;
     if (status === "active" && game.clockStoppedAt) {
       const pausedFor = Math.max(0, now - game.clockStoppedAt);
@@ -672,16 +700,29 @@ function penalizeOffTurn(playerId) {
   return save(next => {
     const game = next.games.find(item => item.id === gameId);
     const player = game?.players.find(item => item.id === playerId);
-    if (!player || game.status !== "active" || player.absent) throw new Error("Cette action n’est plus disponible.");
+    if (!player || gameStatus(game) !== "active" || player.absent || player.penaltyExempt) throw new Error("Cette action n’est plus disponible.");
     if (isPlayerBlocked(player, game)) throw new Error("Cet élève est encore bloqué.");
     player.blockedUntil = Date.now() + answerBlockDuration;
   }, "Élève bloqué pendant une minute.");
 }
 
+function togglePenalty(playerId) {
+  const gameId = route().id;
+  return save(next => {
+    const game = next.games.find(item => item.id === gameId);
+    const player = game?.players.find(item => item.id === playerId);
+    if (!player || player.absent || !["active", "paused"].includes(gameStatus(game))) {
+      throw new Error("Cette action n’est plus disponible.");
+    }
+    player.penaltyExempt = !player.penaltyExempt;
+    if (player.penaltyExempt) delete player.blockedUntil;
+  }, "Réglage du blocage enregistré.");
+}
+
 function showAnswerZone(gameId, playerId, zone) {
   const game = find("games", gameId);
   const player = game?.players.find(item => item.id === playerId);
-  if (!player || game.status !== "active" || !canUseZone(player, zone)) return;
+  if (!player || gameStatus(game) !== "active" || !canUseZone(player, zone)) return;
   const title = zones[zone].title + " · " + h(player.name);
   const codes = game.zones[zone] ?? [];
   const solved = game.solvedQuestions?.[playerId] ?? [];
@@ -690,7 +731,9 @@ function showAnswerZone(gameId, playerId, zone) {
 
   function commit(code, correct, targetId) {
     return save(next => recordAnswer(next.games.find(item => item.id === gameId), playerId, zone, code, correct, targetId),
-      correct ? "Bonne réponse enregistrée." : "Élève bloqué pendant une minute.");
+      correct ? "Bonne réponse enregistrée." :
+        find("games", gameId)?.players.find(item => item.id === playerId)?.penaltyExempt
+          ? "Réponse validée sans blocage." : "Élève bloqué pendant une minute.");
   }
 
   function showTargets(question) {
@@ -706,8 +749,8 @@ function showAnswerZone(gameId, playerId, zone) {
   }
 
   function showVerdict(question) {
-    const actions = '<button class="btn wrong-answer" type="submit" value="wrong">' + icon("close") + 'Mauvaise réponse</button>' +
-      '<button class="btn correct-answer" type="submit" value="correct">' + icon("check") + 'Bonne réponse</button>';
+    const actions = '<button class="btn verdict wrong-answer" type="submit" value="wrong" aria-label="Mauvaise réponse" title="Mauvaise réponse">' + icon("close") + '</button>' +
+      '<button class="btn verdict correct-answer" type="submit" value="correct" aria-label="Bonne réponse" title="Bonne réponse">' + icon("check") + '</button>';
     showDialog(title, '<button class="btn quiet answer-back" type="button">← Questions</button>' +
       '<div class="answer-detail"><strong class="answer-code">' + h(question.code) + '</strong><p>' + h(question.prompt) +
       '</p><p><strong>Réponse attendue</strong> ' + h(question.answer) + '</p></div>', "", (_, submitter) => {
@@ -716,7 +759,7 @@ function showAnswerZone(gameId, playerId, zone) {
         if (zone !== 0) return commit(question.code, true);
         const current = find("games", gameId);
         const attacker = current?.players.find(item => item.id === playerId);
-        if (!attacker || current.status !== "active" || !canUseZone(attacker, zone)) {
+        if (!attacker || gameStatus(current) !== "active" || !canUseZone(attacker, zone)) {
           throw new Error("Cette action n’est plus disponible pour cet élève.");
         }
         const now = Date.now();
@@ -801,6 +844,7 @@ document.addEventListener("click", event => {
   if (action === "finish") showDialog("Terminer la partie", "<p>L’état final des élèves sera conservé.</p>", "Terminer", () => statusChange(id, "finished"));
   if (action === "answer-zone") showAnswerZone(route().id, id, Number(control.dataset.zone));
   if (action === "wrong") penalizeOffTurn(id);
+  if (action === "toggle-penalty") togglePenalty(id);
 });
 
 function showLogin(message, control = "") {
@@ -825,8 +869,8 @@ let projectionText = "";
 let projectionData = null;
 function scheduleGameClock(game, redraw, now = Date.now()) {
   clearTimeout(gameTimer);
-  if (game?.status !== "active") return;
-  const deadlines = [answerTurn(game, now).endsAt];
+  if (!game || gameStatus(game, now) !== "active") return;
+  const deadlines = [gameDeadline(game), answerTurn(game, now).endsAt];
   for (const player of game.players) {
     if (isPlayerHidden(player, game, now)) deadlines.push(player.hiddenUntil);
     if (isPlayerBlocked(player, game, now)) deadlines.push(player.blockedUntil);
@@ -851,7 +895,7 @@ function fitProjection() {
   const arena = document.querySelector(".projection-arena");
   if (!arena || !projectionData) return;
   const names = projectionData.players.filter(player => !player.absent).map(player => player.name);
-  const layout = arenaLayout(arena.clientWidth, arena.clientHeight, names, projectionId);
+  const layout = arenaLayout(arena.clientWidth, arena.clientHeight, names, projectionId, projectionData.durationMinutes > 0);
   arena.style.setProperty("--objective-width", layout.objective.width + "px");
   arena.style.setProperty("--objective-height", layout.objective.height + "px");
   if (!layout.spots.length) return;
@@ -872,7 +916,7 @@ function projectionMarker(label, symbol, css, until, time) {
 function projectionPlayer(player, avatar, gameStatus, time) {
   const concealed = player.hidden;
   const eliminated = player.health === 0;
-  const stateClass = eliminated ? " eliminated" : concealed ? " concealed" : "";
+  const stateClass = eliminated ? " eliminated" : gameStatus === "finished" ? " survivor" : concealed ? " concealed" : "";
   return '<article class="project-player' + stateClass + '" data-tone="' + h(avatar.tone) + '">' +
     '<div class="project-name">' + h(player.name) + '</div><div class="project-avatar">' + avatarIcon(avatar) +
     (concealed ? projectionMarker("Caché", "hidden", "conceal-icon", player.hiddenUntil, time) : "") +
@@ -900,11 +944,12 @@ function renderProjection({ status, data }, fresh = true) {
   const offline = !fresh && app.querySelector(".projection-offline")?.hidden === false;
   const now = Date.now();
   const time = gameTime(data, now);
+  const phase = gameStatus(data, now);
   const turn = answerTurn(data, now);
   const groups = turn.endsAt ? answerGroups(data.players) : new Map();
   const displayedPlayers = data.players.map(player =>
-    ({ ...player, hidden: isPlayerHidden(player, data, now), restriction: answerRestriction(player, data, groups.get(player.id), now) }));
-  const fingerprint = JSON.stringify({ ...data, players: displayedPlayers, turn: turn.key });
+    ({ ...player, hidden: phase !== "finished" && isPlayerHidden(player, data, now), restriction: answerRestriction(player, data, groups.get(player.id), now) }));
+  const fingerprint = JSON.stringify({ ...data, players: displayedPlayers, phase, turn: turn.key });
   if (fingerprint !== projectionText) {
     projectionText = fingerprint;
     projectionData = data;
@@ -913,11 +958,13 @@ function renderProjection({ status, data }, fresh = true) {
     const inPlay = present.filter(player => player.health > 0).length;
     const avatars = playerAvatars(data.players.length, projectionId);
     app.innerHTML = '<main class="projection"><header class="projection-heading"><div class="projection-title"><span class="brand-mark">' + icon("bolt") +
-      '</span><h1>' + h(data.title) + '</h1></div>' + turnBanner(turn, time) +
+      '</span><h1>' + h(data.title) + '</h1></div>' +
       '<div class="projection-status"><span>' + inPlay + " / " + present.length + " en jeu</span>" +
-      badge(data.status) + button("Plein écran", "fullscreen", "", "subtle screen-btn", "full") +
-      '</div></header><div class="projection-arena"><aside class="arena-objective"><div><span>Objectif</span><strong>Rester le dernier en jeu</strong></div></aside>' +
-      displayedPlayers.map((player, index) => player.absent ? "" : projectionPlayer(player, player.avatar || avatars[index], data.status, time)).join("") +
+      button("Plein écran", "fullscreen", "", "subtle screen-btn", "full") +
+      '</div></header><div class="projection-arena"><aside class="arena-objective' + (data.durationMinutes > 0 ? ' timed' : '') + '">' +
+      matchClock(data, phase, time) + '<div class="objective-text"><span>Objectif</span><strong>' +
+      (data.durationMinutes > 0 ? "Survivre jusqu’à la fin" : "Rester le dernier en jeu") + '</strong></div></aside>' +
+      displayedPlayers.map((player, index) => player.absent ? "" : projectionPlayer(player, player.avatar || avatars[index], phase, time)).join("") +
       '</div><p class="projection-offline" hidden>Connexion interrompue. Reconnexion en cours…</p></main>';
     fitProjection();
   }

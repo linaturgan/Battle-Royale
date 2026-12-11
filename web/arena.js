@@ -5,8 +5,11 @@ function overlapsObjective(x, y, tokenWidth, tokenHeight, width, height, objecti
     Math.abs(y - height / 2) < (objective.height + tokenHeight) / 2 + 5;
 }
 
-export function arenaLayout(width, height, names, gameId) {
-  const objective = { width: Math.min(188, width * .35), height: Math.min(124, height * .38) };
+export function arenaLayout(width, height, names, gameId, timed = false) {
+  const objective = {
+    width: Math.min(timed ? 240 : 212, width * .42),
+    height: Math.min(timed ? 152 : 124, height * .43),
+  };
   if (!names.length || !width || !height) return { objective, spots: [] };
   const inset = Math.min(16, width * .035, height * .035);
   const usableWidth = width - 2 * inset;

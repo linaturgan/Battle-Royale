@@ -25,7 +25,7 @@ async function api(request, env, pathname) {
     const game = state.games.find(game => game.id === projection[1]);
     return game
       ? json({ title: game.name, status: game.status, players: game.players,
-        clockStoppedAt: game.clockStoppedAt, playStartedAt: game.playStartedAt, progressiveStart: game.progressiveStart })
+        clockStoppedAt: game.clockStoppedAt, playStartedAt: game.playStartedAt, progressiveStart: game.progressiveStart, durationMinutes: game.durationMinutes })
       : json({ message: "Cette partie est introuvable." }, 404);
   }
 

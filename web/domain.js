@@ -90,18 +90,29 @@ export function gameTime(game, now = Date.now()) {
   return game.clockStoppedAt || now;
 }
 
+export function gameDeadline(game) {
+  return game.durationMinutes > 0 && game.playStartedAt
+    ? game.playStartedAt + Math.round(game.durationMinutes * 60_000)
+    : null;
+}
+
+export function gameStatus(game, now = Date.now()) {
+  const deadline = gameDeadline(game);
+  return deadline !== null && gameTime(game, now) >= deadline ? "finished" : game.status;
+}
+
 export function isPlayerHidden(player, game, now = Date.now()) {
   return Boolean(!player.absent && player.health > 0 && player.hidden && (!player.hiddenUntil || player.hiddenUntil > gameTime(game, now)));
 }
 
 export function isPlayerBlocked(player, game, now = Date.now()) {
-  return Boolean(!player.absent && player.blockedUntil > gameTime(game, now));
+  return Boolean(!player.absent && !player.penaltyExempt && player.blockedUntil > gameTime(game, now));
 }
 
 export function answerTurn(game, now = Date.now()) {
   if (game.status === "ready") return { key: "ready", label: game.progressiveStart === false
     ? "Tout le monde répond dès le départ" : "Démarrage progressif" };
-  if (game.status === "finished") return { key: "finished", label: "Partie terminée" };
+  if (gameStatus(game, now) === "finished") return { key: "finished", label: "Partie terminée" };
   if (game.progressiveStart !== false && game.playStartedAt) {
     const elapsed = gameTime(game, now) - game.playStartedAt;
     if (elapsed < readingDuration) return { key: "reading", label: "Lecture · Personne ne répond", endsAt: game.playStartedAt + readingDuration };
@@ -119,9 +130,9 @@ export function answerGroups(players) {
 }
 
 export function answerRestriction(player, game, group, now = Date.now()) {
-  if (player.absent || !["active", "paused"].includes(game.status)) return null;
+  if (player.absent || !["active", "paused"].includes(gameStatus(game, now))) return null;
   const time = gameTime(game, now);
-  const penaltyEnd = Math.max(time, player.blockedUntil || 0);
+  const penaltyEnd = isPlayerBlocked(player, game, now) ? player.blockedUntil : time;
   let until = penaltyEnd;
   if (game.progressiveStart !== false && game.playStartedAt && group) {
     const start = game.playStartedAt;
@@ -148,7 +159,7 @@ export function canBeAttacked(player, attackerId, game, now = Date.now()) {
 
 export function recordAnswer(game, playerId, zone, code, correct, targetId, now = Date.now()) {
   const player = game?.players.find(item => item.id === playerId);
-  if (!player || game.status !== "active") throw new Error("Reprenez la partie pour enregistrer une réponse.");
+  if (!player || gameStatus(game, now) !== "active") throw new Error("La partie doit être en cours pour enregistrer une réponse.");
   if (!canUseZone(player, zone)) throw new Error("Cette action n’est plus disponible pour cet élève.");
   if (!game.zones[zone]?.includes(code) || !game.questions.some(question => question.code === code)) {
     throw new Error("Cette question n’est plus disponible.");
@@ -157,7 +168,7 @@ export function recordAnswer(game, playerId, zone, code, correct, targetId, now 
   if (solved.includes(code)) throw new Error("Cet élève a déjà réussi cette question.");
   if (isPlayerBlocked(player, game, now)) throw new Error("Cet élève est encore bloqué.");
   if (!correct) {
-    player.blockedUntil = now + answerBlockDuration;
+    if (!player.penaltyExempt) player.blockedUntil = now + answerBlockDuration;
     return;
   }
   const group = answerTurn(game, now).endsAt ? answerGroups(game.players).get(playerId) : null;
