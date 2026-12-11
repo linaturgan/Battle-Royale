@@ -280,6 +280,7 @@ function gamePage(game, view, now) {
   const tools = '<div class="back">' + link("Toutes les parties", "#games", "quiet") + '</div><div class="page-heading"><div>' +
     heading(h(game.name), h(game.className) + " · " + h(game.bankName)) + '</div>' + badge(status) + '</div><div class="game-tools">' + statusButton +
     button("Règles du jeu", "rules", game.id, "outline", "cards") +
+    button("", "toggle-sound", "", "outline") +
     '<a class="btn outline" href="./?game=' + game.id + '" target="_blank" rel="noopener">' + icon("monitor") + "Afficher au tableau</a>" +
     button("Fiche élèves (PDF)", "pdf", game.id, "outline", "download") +
     (completed ? button("Bilan (PDF)", "assessment", game.id, "outline", "download") : "") + '</div>' + gameTabs + '<div class="game-timing">' + turnBanner(turn, time) + matchClock(game, status, time) + '</div>';
@@ -321,6 +322,8 @@ function render() {
     (firebase ? '<button class="account-signout" type="button" data-action="signout">Déconnexion</button>' :
       '<a href="/signout-with-chatgpt?return_to=/" target="_top">Déconnexion</a>') + "</div></div></header>" +
     '<main class="shell">' + content + "</main>";
+  updateGameAudio(game?.id ?? null, game ? gameStatus(game, now) : null);
+  updateSoundButton();
   scheduleGameClock(game, render, now);
   if (!game && (tab === "games" || tab === "home")) {
     const nextEnd = Math.min(...state.games.filter(item => item.status === "active")
@@ -823,8 +826,13 @@ function showRules(game) {
 
 document.addEventListener("click", event => {
   const control = event.target.closest("[data-action]");
-  if (!control || writeInProgress) return;
+  if (!control) return;
   const { action, id } = control.dataset;
+  if (action === "toggle-sound") {
+    toggleSound();
+    return;
+  }
+  if (writeInProgress) return;
   if (action === "signin") {
     control.disabled = true;
     firebase.signIn().catch(error => {
@@ -874,7 +882,7 @@ function showLogin(message, control = "") {
 
 function signIn() {
   scheduleGameClock(null);
-  projectionAudio?.update(null);
+  updateGameAudio(null, null);
   const returnTo = encodeURIComponent(location.pathname + location.search + location.hash);
   const control = firebase ? button("Se connecter avec Google", "signin", "", "primary") :
     '<a class="btn primary" target="_top" href="/signin-with-chatgpt?return_to=' + returnTo + '">Se connecter avec ChatGPT</a>';
@@ -885,13 +893,23 @@ function unavailable(message) {
   showLogin(message);
 }
 
-const projectionAudio = isProjection ? createArenaAudio() : null;
+const gameAudio = createArenaAudio();
+let audioGameId = null;
 let loadingAudio = false;
+
+function updateGameAudio(gameId, phase) {
+  if (gameId !== audioGameId) {
+    gameAudio.disable();
+    gameAudio.update(null);
+    audioGameId = gameId;
+  }
+  gameAudio.update(phase);
+}
 
 function updateSoundButton() {
   const control = app.querySelector('[data-action="toggle-sound"]');
   if (!control) return;
-  const enabled = projectionAudio.enabled;
+  const enabled = gameAudio.enabled;
   const label = loadingAudio ? "Chargement du son…" : enabled ? "Couper le son" : "Activer le son";
   control.title = label;
   control.setAttribute("aria-label", label);
@@ -901,15 +919,15 @@ function updateSoundButton() {
 
 async function toggleSound() {
   if (loadingAudio) return;
-  if (projectionAudio.enabled) {
-    projectionAudio.disable();
+  if (gameAudio.enabled) {
+    gameAudio.disable();
     updateSoundButton();
     return;
   }
   loadingAudio = true;
   updateSoundButton();
   try {
-    await projectionAudio.enable();
+    await gameAudio.enable();
   } catch {
     toast("Le son n’a pas pu démarrer. Réessayez.", true);
   } finally {
@@ -995,7 +1013,7 @@ function renderProjection({ status, data }, fresh = true) {
   }
   if (status === 404) {
     scheduleGameClock(null);
-    projectionAudio.update(null);
+    updateGameAudio(null, null);
     projectionText = "";
     app.innerHTML = '<main class="login"><h1>Partie introuvable</h1><a class="btn outline" href="./#games">Revenir aux parties</a></main>';
     return;
@@ -1008,7 +1026,7 @@ function renderProjection({ status, data }, fresh = true) {
   const now = Date.now();
   const time = gameTime(data, now);
   const phase = gameStatus(data, now);
-  projectionAudio.update(phase);
+  updateGameAudio(projectionId, phase);
   const turn = answerTurn(data, now);
   const groups = turn.endsAt ? answerGroups(data.players) : new Map();
   const displayedPlayers = data.players.map(player =>
@@ -1086,10 +1104,6 @@ async function connectionMode() {
 if (isProjection) {
   window.addEventListener("resize", fitProjection);
   document.addEventListener("click", async event => {
-    if (event.target.closest('[data-action="toggle-sound"]')) {
-      await toggleSound();
-      return;
-    }
     if (!event.target.closest('[data-action="fullscreen"]')) return;
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
@@ -1119,6 +1133,7 @@ try {
       unsubscribe();
       activeSession++;
       scheduleGameClock(null);
+      updateGameAudio(null, null);
       if (dialog.open) dialog.close();
       state = storage;
       revision = 0;
