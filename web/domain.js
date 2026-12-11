@@ -8,6 +8,7 @@ export const zones = [
 export const defaultQuestionCounts = [15, 6, 10];
 export const resurrectionQuestionCount = 3;
 export const defaultHideMinutes = 3;
+export const defaultDurationMinutes = 30;
 export const answerBlockDuration = 60_000;
 const readingDuration = 60_000;
 const firstTurnEnd = 180_000;

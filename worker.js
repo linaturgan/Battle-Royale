@@ -86,9 +86,9 @@ export default {
     const route = pathname === "/projection" ? "/" : pathname;
     if (!Object.hasOwn(assets, route)) return new Response("Page introuvable", { status: 404, headers });
     const extension = route.split(".").at(-1);
-    if (extension === "webp" || extension === "png") {
+    if (["webp", "png", "mp3"].includes(extension)) {
       const bytes = Uint8Array.from(atob(assets[route]), character => character.charCodeAt(0));
-      return new Response(bytes, { headers: { ...headers, "Content-Type": "image/" + extension } });
+      return new Response(bytes, { headers: { ...headers, "Content-Type": extension === "mp3" ? "audio/mpeg" : "image/" + extension } });
     }
     const types = { "/": "text/html", css: "text/css", js: "text/javascript", svg: "image/svg+xml", webmanifest: "application/manifest+json" };
     return new Response(assets[route], { headers: {

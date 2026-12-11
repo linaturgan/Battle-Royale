@@ -1,8 +1,8 @@
 import { seededRandom } from "./domain.js";
 
-function overlapsCenter(x, y, tokenWidth, tokenHeight, width, height, center) {
+function overlapsCenter(x, y, tokenWidth, tokenHeight, width, center) {
   return center && Math.abs(x - width / 2) < (center.width + tokenWidth) / 2 + 5 &&
-    Math.abs(y - height / 2) < (center.height + tokenHeight) / 2 + 5;
+    Math.abs(y - center.y) < (center.height + tokenHeight) / 2 + 5;
 }
 
 export function arenaLayout(width, height, names, gameId, center = null) {
@@ -31,7 +31,7 @@ export function arenaLayout(width, height, names, gameId, center = null) {
         for (let column = 0; column < columns; column++) {
           const x = inset + (column + .5) * cellWidth;
           const y = inset + (row + .5) * cellHeight;
-          if (!overlapsCenter(x, y, tokenWidth, tokenHeight, width, height, center)) slots.push({ x, y });
+          if (!overlapsCenter(x, y, tokenWidth, tokenHeight, width, center)) slots.push({ x, y });
         }
       }
       if (slots.length < names.length || (best && fontSize === best.fontSize && slots.length >= best.slots.length)) continue;
@@ -51,7 +51,7 @@ export function arenaLayout(width, height, names, gameId, center = null) {
   const spots = slots.slice(0, names.length).map(slot => {
     const x = slot.x + (random() * 2 - 1) * Math.max(0, jitterX);
     const y = slot.y + (random() * 2 - 1) * Math.max(0, jitterY);
-    return overlapsCenter(x, y, best.tokenWidth, best.tokenHeight, width, height, center) ? slot : { x, y };
+    return overlapsCenter(x, y, best.tokenWidth, best.tokenHeight, width, center) ? slot : { x, y };
   });
   return { spots, fontSize: best.fontSize, tokenWidth: best.tokenWidth };
 }

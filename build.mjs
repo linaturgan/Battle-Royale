@@ -3,7 +3,7 @@ import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises"
 const assets = {};
 for (const file of await readdir("web")) {
   const route = file === "index.html" ? "/" : "/" + file;
-  assets[route] = await readFile("web/" + file, /\.(webp|png)$/.test(file) ? "base64" : "utf8");
+  assets[route] = await readFile("web/" + file, /\.(webp|png|mp3)$/.test(file) ? "base64" : "utf8");
 }
 
 await mkdir("dist/server", { recursive: true });

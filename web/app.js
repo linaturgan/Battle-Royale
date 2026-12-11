@@ -1,11 +1,12 @@
 import {
-  answerBlockDuration, answerGroups, answerRestriction, answerTurn, assignZones, canBeAttacked, canUseZone, defaultHideMinutes, defaultQuestionCounts,
+  answerBlockDuration, answerGroups, answerRestriction, answerTurn, assignZones, canBeAttacked, canUseZone, defaultDurationMinutes, defaultHideMinutes, defaultQuestionCounts,
   detectChapterNumber, gameDeadline, gameStatus, gameTime, gradeCode, importNames, importQuestions, isPlayerBlocked,
   isPlayerHidden, levels, maxHealth, numberQuestions, playerAvatars, questionSections, questionTextLimit,
   recordAnswer, restartGame, resurrectionQuestionCount, statuses, studentOrder, zones,
 } from "./domain.js";
 import { checkPupilSheet, downloadPdf } from "./pdf.js";
 import { arenaLayout } from "./arena.js";
+import { createArenaAudio } from "./arena-audio.js";
 
 const app = document.querySelector("#app");
 const dialog = document.querySelector("#dialog");
@@ -23,6 +24,8 @@ const icons = {
   full: '<path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/>',
   shield: '<path d="M12 22c5-2.5 8-6 8-11V5l-8-3-8 3v6c0 5 3 8.5 8 11Z"/>',
   "shield-off": '<path d="m3 3 18 18M10 3l2-1 8 3v6c0 2-.4 3.6-1.2 5M4 5v6c0 5 3 8.5 8 11 1.4-.7 2.7-1.6 3.7-2.5"/>',
+  sound: '<path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12"/>',
+  "sound-off": '<path d="M3 9h4l5-4v14l-5-4H3zm13 1 5 5m0-5-5 5"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   heart: '<path d="M12 21S2 15 2 8.7C2 4 8 2 12 7c4-5 10-3 10 1.7C22 15 12 21 12 21Z"/>',
@@ -543,8 +546,8 @@ function gameSettings(item) {
       '<input type="number" min="0" step="1" required name="zone-' + index + '" value="' + counts[index] + '"></label>').join("") +
     '<label>Cachette (minutes)<input type="number" min="0.01" step="any" name="hideMinutes" required value="' +
     h(item?.hideMinutes ?? defaultHideMinutes) + '"></label>' +
-    '<label>Temps de jeu (minutes)<input type="number" min="0.1" step="any" name="durationMinutes" placeholder="Facultatif" value="' +
-    h(item?.durationMinutes) + '"></label></div>' +
+    '<label>Temps de jeu (minutes)<input type="number" min="0.1" step="any" name="durationMinutes" placeholder="30" value="' +
+    h(item ? item.durationMinutes : defaultDurationMinutes) + '"></label></div>' +
     '<label class="progressive-option"><input type="checkbox" name="progressiveStart"' + (item?.progressiveStart !== false ? " checked" : "") +
     '><span>Démarrage progressif <small class="field-help">Tours de parole pendant les cinq premières minutes</small></span></label>' +
     '<p class="field-help">Ressusciter comprend 3 questions : 1 moyenne et 2 difficiles.</p>' +
@@ -625,9 +628,9 @@ function editGame(id) {
       const hideMinutes = Number(fields.get("hideMinutes"));
       const progressiveStart = fields.has("progressiveStart");
       const durationInput = fields.get("durationMinutes");
-      const durationMinutes = durationInput === "" ? null : Number(durationInput);
-      if (durationMinutes !== null && (durationMinutes < 0.1 || !Number.isSafeInteger(Math.round(durationMinutes * 60_000)))) {
-        throw new Error("Indiquez un temps de jeu valide, ou laissez ce champ vide.");
+      const durationMinutes = durationInput === "" ? defaultDurationMinutes : Number(durationInput);
+      if (durationMinutes < 0.1 || !Number.isSafeInteger(Math.round(durationMinutes * 60_000))) {
+        throw new Error("Indiquez un temps de jeu valide, ou laissez ce champ vide pour jouer 30 minutes.");
       }
       if (counts.some(count => !Number.isSafeInteger(count) || count < 0)) throw new Error("Indiquez un nombre entier de questions pour chaque action.");
       if (!Number.isFinite(hideMinutes * 60_000) || hideMinutes <= 0) throw new Error("Indiquez une durée de cachette supérieure à zéro.");
@@ -865,6 +868,7 @@ function showLogin(message, control = "") {
 
 function signIn() {
   scheduleGameClock(null);
+  projectionAudio?.update(null);
   const returnTo = encodeURIComponent(location.pathname + location.search + location.hash);
   const control = firebase ? button("Se connecter avec Google", "signin", "", "primary") :
     '<a class="btn primary" target="_top" href="/signin-with-chatgpt?return_to=' + returnTo + '">Se connecter avec ChatGPT</a>';
@@ -873,6 +877,39 @@ function signIn() {
 
 function unavailable(message) {
   showLogin(message);
+}
+
+const projectionAudio = isProjection ? createArenaAudio() : null;
+let loadingAudio = false;
+
+function updateSoundButton() {
+  const control = app.querySelector('[data-action="toggle-sound"]');
+  if (!control) return;
+  const enabled = projectionAudio.enabled;
+  const label = loadingAudio ? "Chargement du son…" : enabled ? "Couper le son" : "Activer le son";
+  control.title = label;
+  control.setAttribute("aria-label", label);
+  control.disabled = loadingAudio;
+  control.innerHTML = icon(enabled ? "sound" : "sound-off") + '<span>' + label + '</span>';
+}
+
+async function toggleSound() {
+  if (loadingAudio) return;
+  if (projectionAudio.enabled) {
+    projectionAudio.disable();
+    updateSoundButton();
+    return;
+  }
+  loadingAudio = true;
+  updateSoundButton();
+  try {
+    await projectionAudio.enable();
+  } catch {
+    toast("Le son n’a pas pu démarrer. Réessayez.", true);
+  } finally {
+    loadingAudio = false;
+    updateSoundButton();
+  }
 }
 
 let projectionText = "";
@@ -906,8 +943,14 @@ function fitProjection() {
   if (!arena || !projectionData) return;
   const names = projectionData.players.filter(player => !player.absent).map(player => player.name);
   const clock = arena.querySelector(".match-clock");
-  const center = clock ? { width: clock.offsetWidth, height: clock.offsetHeight } : null;
-  const layout = arenaLayout(arena.clientWidth, arena.clientHeight, names, projectionId, center);
+  const width = arena.clientWidth;
+  const height = arena.clientHeight;
+  // The drawing is centered with background-size: cover.
+  const scale = Math.max(width / 1800, height / 1014);
+  const trophyTop = height / 2 - 84 * scale;
+  const bottom = clock ? clock.offsetTop + clock.offsetHeight : height / 2 + 20 * scale;
+  const center = { y: (trophyTop + bottom) / 2, width: Math.max(100 * scale, clock?.offsetWidth ?? 0), height: bottom - trophyTop };
+  const layout = arenaLayout(width, height, names, projectionId, center);
   if (!layout.spots.length) return;
   arena.style.setProperty("--player-font", layout.fontSize + "px");
   arena.style.setProperty("--player-width", layout.tokenWidth + "px");
@@ -943,6 +986,7 @@ function renderProjection({ status, data }, fresh = true) {
   }
   if (status === 404) {
     scheduleGameClock(null);
+    projectionAudio.update(null);
     projectionText = "";
     app.innerHTML = '<main class="login"><h1>Partie introuvable</h1><a class="btn outline" href="./#games">Revenir aux parties</a></main>';
     return;
@@ -955,6 +999,7 @@ function renderProjection({ status, data }, fresh = true) {
   const now = Date.now();
   const time = gameTime(data, now);
   const phase = gameStatus(data, now);
+  projectionAudio.update(phase);
   const turn = answerTurn(data, now);
   const groups = turn.endsAt ? answerGroups(data.players) : new Map();
   const displayedPlayers = data.players.map(player =>
@@ -972,10 +1017,11 @@ function renderProjection({ status, data }, fresh = true) {
       '<div class="projection-objective"><span>Objectif</span><strong>' +
       (data.durationMinutes > 0 ? "Survivre jusqu’à la fin" : "Rester le dernier en jeu") + '</strong></div>' +
       '<div class="projection-status"><span>' + inPlay + " / " + present.length + " en jeu</span>" +
-      button("Plein écran", "fullscreen", "", "subtle screen-btn", "full") +
+      button("", "toggle-sound", "", "subtle sound-btn") + button("Plein écran", "fullscreen", "", "subtle screen-btn", "full") +
       '</div></header><div class="projection-arena">' + matchClock(data, phase, time) +
       displayedPlayers.map((player, index) => player.absent ? "" : projectionPlayer(player, player.avatar || avatars[index], phase, time)).join("") +
       '</div><p class="projection-offline" hidden>Connexion interrompue. Reconnexion en cours…</p></main>';
+    updateSoundButton();
     fitProjection();
   }
   scheduleGameClock(data, () => renderProjection({ status: 200, data }, false), now);
@@ -1032,6 +1078,10 @@ async function connectionMode() {
 if (isProjection) {
   window.addEventListener("resize", fitProjection);
   document.addEventListener("click", async event => {
+    if (event.target.closest('[data-action="toggle-sound"]')) {
+      await toggleSound();
+      return;
+    }
     if (!event.target.closest('[data-action="fullscreen"]')) return;
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
