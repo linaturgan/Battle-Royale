@@ -124,6 +124,10 @@ dialog:has(.answer-detail) .dialog-actions [data-close] { grid-column: 1 / -1; j
 .player-name .penalty-toggle { display: inline-grid; vertical-align: middle; width: 36px; height: 36px; margin-inline-start: 2px; color: var(--muted); }
 .penalty-toggle .icon { width: 17px; height: 17px; }
 .player-name .penalty-exempt { color: #bceadd; }
+.player-name .manual-block { margin-inline-start: 0; color: #ffc0ca96; }
+.player-name .manual-block.engaged { color: #ff9aab; }
+.rest-label { color: #ded7ff; background: #433767; }
+.rest-symbol { font-weight: 850; letter-spacing: -.05em; }
 .game-timing { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin-block: 4px 12px; }
 .game-timing .turn-banner { flex: 1 1 200px; margin: 0; }
 .game-timing .match-clock { display: flex; align-items: center; gap: 9px; padding: 5px 10px; border: 1px solid #6f5747; border-radius: 9px; background: #352b3540; color: #ffda9d; font-size: .9rem; }
@@ -202,9 +206,14 @@ input[type=file]::file-selector-button { color: var(--text); padding: 5px 8px; b
 .project-avatar .hearts .icon { stroke: #1b1729; stroke-width: 1.9; }
 .project-condition { position: absolute; top: 0; z-index: 1; display: grid; justify-items: center; gap: .12em; }
 .conceal-icon { right: 0; transform: translate(42%, -11%); color: #fff; }
-.blocked-icon { left: 0; transform: translate(-42%, -11%); color: #ff9aab; }
+.blocked-icon, .rest-icon { left: 0; transform: translate(-42%, -11%); }
+.blocked-icon { color: #ff9aab; }
+.rest-icon { color: #f3edff; }
 .condition-icon { display: grid; place-items: center; width: 1.55em; height: 1.55em; border: max(1px, .085em) solid #fff; border-radius: 50%; background: #574581; }
 .blocked-icon .condition-icon { border-color: #ff9aab; background: #73253b; box-shadow: 0 0 .45em #b94960; }
+.rest-icon .condition-icon { border-color: #ded0ff; background: #584580; }
+.rest-icon .rest-symbol { font-size: .65em; }
+.rest-icon .game-countdown { background: #584580; }
 .blocked-icon .condition-icon .icon { stroke-width: 3; }
 .project-condition .game-countdown { padding: .18em .28em; border-radius: .32em; background: #241e42; color: #fff; box-shadow: 0 1px 4px #0c0f1d; font-size: .67em; font-weight: 800; }
 .blocked-icon .game-countdown { background: #7d253b; color: #fff0f3; }

@@ -9,7 +9,8 @@ export const defaultQuestionCounts = [15, 6, 10];
 export const resurrectionQuestionCount = 3;
 export const defaultHideMinutes = 3;
 export const defaultDurationMinutes = 30;
-export const answerBlockDuration = 60_000;
+export const defaultBlockMinutes = 1;
+export const defaultRestMinutes = 1;
 const readingDuration = 60_000;
 const firstTurnEnd = 180_000;
 const progressiveEnd = 300_000;
@@ -117,16 +118,22 @@ export function restartGame(game, now = Date.now()) {
     player.hidden = false;
     delete player.hiddenUntil;
     delete player.blockedUntil;
+    delete player.manualBlockedUntil;
+    delete player.restUntil;
     delete player.penaltyExempt;
   }
 }
 
-export function isPlayerHidden(player, game, now = Date.now()) {
-  return Boolean(!player.absent && player.health > 0 && player.hidden && (!player.hiddenUntil || player.hiddenUntil > gameTime(game, now)));
+export function isParticipating(player) {
+  return !player.absent && !player.departed;
 }
 
-export function isPlayerBlocked(player, game, now = Date.now()) {
-  return Boolean(!player.absent && !player.penaltyExempt && player.blockedUntil > gameTime(game, now));
+export function isPlayerHidden(player, game, now = Date.now()) {
+  return Boolean(isParticipating(player) && player.health > 0 && player.hidden && (!player.hiddenUntil || player.hiddenUntil > gameTime(game, now)));
+}
+
+export function playerBlockEnd(player) {
+  return Math.max(player.manualBlockedUntil || 0, player.penaltyExempt ? 0 : player.blockedUntil || 0);
 }
 
 export function answerTurn(game, now = Date.now()) {
@@ -143,38 +150,41 @@ export function answerTurn(game, now = Date.now()) {
 }
 
 export function answerGroups(players) {
-  const present = players.filter(player => !player.absent);
+  const present = players.filter(isParticipating);
   const midpoint = Math.ceil(present.length / 2);
   return new Map(studentOrder(present.map(player => player.name)).map((index, rank) =>
     [present[index].id, rank < midpoint ? "A" : "B"]));
 }
 
 export function answerRestriction(player, game, group, now = Date.now()) {
-  if (player.absent || !["active", "paused"].includes(gameStatus(game, now))) return null;
+  if (!isParticipating(player) || !["active", "paused"].includes(gameStatus(game, now))) return null;
   const time = gameTime(game, now);
-  const penaltyEnd = isPlayerBlocked(player, game, now) ? player.blockedUntil : time;
-  let until = penaltyEnd;
-  if (game.progressiveStart !== false && game.playStartedAt && group) {
-    const start = game.playStartedAt;
-    if (group === "A") {
-      until = Math.max(until, start + readingDuration);
-      if (until >= start + firstTurnEnd) until = Math.max(until, start + progressiveEnd);
-    } else {
-      until = Math.max(until, start + firstTurnEnd);
-    }
-  }
-  return until > time ? { until, reason: until > penaltyEnd ? "waiting" : "blocked" } : null;
+  const blockedUntil = playerBlockEnd(player);
+  if (blockedUntil > time) return { until: blockedUntil, reason: "blocked" };
+  if (player.restUntil > time) return { until: player.restUntil, reason: "resting" };
+  if (game.progressiveStart === false || !game.playStartedAt || !group) return null;
+  const start = game.playStartedAt;
+  const until = group === "B" ? start + firstTurnEnd :
+    time < start + readingDuration ? start + readingDuration :
+    time >= start + firstTurnEnd ? start + progressiveEnd : time;
+  return until > time ? { until, reason: "waiting" } : null;
 }
 
+export const restrictionMessages = {
+  blocked: "Cet élève est encore bloqué.",
+  resting: "Cet élève est encore en pause de repos.",
+  waiting: "Ce n’est pas encore le tour de cet élève.",
+};
+
 export function canUseZone(player, zone) {
-  if (player.absent) return false;
+  if (!isParticipating(player)) return false;
   if (zone === 3) return player.health === 0;
   if (zone === 2) return player.health > 0 && player.health < maxHealth;
   return (zone === 0 || zone === 1) && player.health > 0;
 }
 
 export function canBeAttacked(player, attackerId, game, now = Date.now()) {
-  return player.id !== attackerId && !player.absent && player.health > 0 && !isPlayerHidden(player, game, now);
+  return player.id !== attackerId && isParticipating(player) && player.health > 0 && !isPlayerHidden(player, game, now);
 }
 
 export function recordAnswer(game, playerId, zone, code, correct, targetId, now = Date.now()) {
@@ -186,17 +196,19 @@ export function recordAnswer(game, playerId, zone, code, correct, targetId, now 
   }
   const solved = game.solvedQuestions?.[playerId] ?? [];
   if (solved.includes(code)) throw new Error("Cet élève a déjà réussi cette question.");
-  if (isPlayerBlocked(player, game, now)) throw new Error("Cet élève est encore bloqué.");
+  const group = answerTurn(game, now).endsAt ? answerGroups(game.players).get(playerId) : null;
+  const restriction = answerRestriction(player, game, group, now);
+  if (restriction && (correct || restriction.reason !== "waiting")) {
+    throw new Error(restrictionMessages[restriction.reason]);
+  }
   if (!correct) {
     game.wrongAnswers ??= {};
     const errors = game.wrongAnswers[playerId] ??= {};
     errors[code] = (errors[code] ?? 0) + 1;
-    if (!player.penaltyExempt) player.blockedUntil = now + answerBlockDuration;
+    const duration = game.blockMinutes ?? defaultBlockMinutes;
+    if (!player.penaltyExempt && duration > 0) player.blockedUntil = now + Math.round(duration * 60_000);
     return;
   }
-  const group = answerTurn(game, now).endsAt ? answerGroups(game.players).get(playerId) : null;
-  if (answerRestriction(player, game, group, now)) throw new Error("Ce n’est pas encore le tour de cet élève.");
-
   if (zone === 0) {
     const target = game.players.find(item => item.id === targetId);
     if (!target || !canBeAttacked(target, playerId, game, now)) throw new Error("Choisissez un élève qui peut être attaqué.");
@@ -217,6 +229,8 @@ export function recordAnswer(game, playerId, zone, code, correct, targetId, now 
   }
   game.solvedQuestions ??= {};
   game.solvedQuestions[playerId] = [...solved, code];
+  const rest = game.restMinutes ?? defaultRestMinutes;
+  if (rest > 0) player.restUntil = now + Math.round(rest * 60_000);
 }
 
 function parseRows(text, separator) {

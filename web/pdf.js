@@ -339,6 +339,7 @@ export function makeAssessment(game) {
       continue;
     }
 
+    if (player.departed) write("A quitté la manche avant la fin.", margin, 151, 9, muted);
     const solved = new Set(game.solvedQuestions?.[player.id] ?? []);
     const errors = game.wrongAnswers?.[player.id] ?? {};
     const observed = questions.filter(question => solved.has(question.code) || errors[question.code] > 0);
