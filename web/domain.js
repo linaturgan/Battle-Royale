@@ -59,7 +59,7 @@ export function assignZones(questions, counts = defaultQuestionCounts) {
   const pools = Object.fromEntries(keys.map(level => [level, shuffle(questions.filter(question => question.level === level))]));
   const total = counts.reduce((sum, count) => sum + count, resurrectionQuestionCount);
   if (pools.medium.length < 1 || pools.hard.length < 2) {
-    throw new Error("Pour Ressusciter, sélectionnez des listes contenant au moins une question moyenne et deux difficiles.");
+    throw new Error("Sélectionnez des listes de questions avec au moins une question moyenne et deux difficiles pour Ressusciter.");
   }
   if (questions.length < total) {
     throw new Error("Il faut " + total + " questions distinctes avec ces réglages. La sélection en contient " + questions.length + ".");

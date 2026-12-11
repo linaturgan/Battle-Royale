@@ -688,6 +688,7 @@ function editGame(id) {
       const keepClass = existing?.classId === classId;
       const keepBanks = existing && sameSelection(bankIds, gameBankIds(existing));
       const keepQuestions = keepBanks && counts.every((count, index) => count === (existing.zones[index]?.length || 0));
+      if (!keepQuestions && !bankIds.length) throw new Error("Sélectionnez des listes de questions.");
       if (!keepClass && !klass) throw new Error("Sélectionnez une classe.");
       if (!keepClass) ensureUnchanged(state, "classes", classes.find(candidate => candidate.id === classId));
       const banks = bankIds.map(bankId => find("banks", bankId));
