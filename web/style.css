@@ -121,10 +121,12 @@ dialog:has(.answer-detail) .dialog-actions { display: grid; grid-template-column
 .dialog-actions .verdict { width: 68px; min-height: 53px; }
 .verdict .icon { width: 28px; height: 28px; stroke-width: 2.6; }
 dialog:has(.answer-detail) .dialog-actions [data-close] { grid-column: 1 / -1; justify-self: center; }
-.penalty-exempt { color: #bceadd; border-color: #527b75; }
+.player-name .penalty-toggle { display: inline-grid; vertical-align: middle; width: 36px; height: 36px; margin-inline-start: 2px; color: var(--muted); }
+.penalty-toggle .icon { width: 17px; height: 17px; }
+.player-name .penalty-exempt { color: #bceadd; }
 .game-timing { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin-block: 4px 12px; }
 .game-timing .turn-banner { flex: 1 1 200px; margin: 0; }
-.game-timing .match-clock { display: flex; align-items: center; gap: 9px; padding: 5px 10px; border: 1px solid #6f5747; border-radius: 9px; background: #352b35; color: #ffda9d; font-size: .9rem; }
+.game-timing .match-clock { display: flex; align-items: center; gap: 9px; padding: 5px 10px; border: 1px solid #6f5747; border-radius: 9px; background: #352b3540; color: #ffda9d; font-size: .9rem; }
 .game-timing .match-clock strong { font-variant-numeric: tabular-nums; }
 
 .correction-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 15px; padding: 16px; }
@@ -178,19 +180,16 @@ input[type=file]::file-selector-button { color: var(--text); padding: 5px 8px; b
 .welcome-hero { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); min-height: 360px; }
 .projection { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: clamp(8px, 1.6vw, 20px); padding: clamp(8px, 1.8vw, 30px); background: radial-gradient(ellipse at 15% 0, #263550, #111827 56%); }
 .projection-title, .projection-status { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.projection-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.projection-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; }
 .projection-title h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(1rem, 3vw, 2.8rem); line-height: 1.1; letter-spacing: -.035em; }
-.projection-status { flex: none; }
+.projection-status { justify-self: end; }
 .projection-arena { position: relative; isolation: isolate; min-width: 0; min-height: 0; overflow: hidden; border-radius: 17px; background: radial-gradient(ellipse at center, #303054, #141c36 65%); }
 .projection-arena::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(#10172b38, #10172b38), url("./arene-carte.webp") center / cover no-repeat; }
-.arena-objective { position: absolute; inset: 50% auto auto 50%; width: var(--objective-width, 180px); height: var(--objective-height, 124px); transform: translate(-50%, -50%); display: grid; align-items: end; justify-items: center; text-align: center; pointer-events: none; }
-.arena-objective.timed { align-content: center; gap: clamp(5px, 1vh, 10px); }
-.arena-objective > div { max-width: 100%; padding: 5px 9px; color: #fff1d2; background: #211a2be8; border: 1px solid #d6a957; border-radius: 8px; box-shadow: 0 4px 18px #131022d9; }
-.arena-objective span { display: block; color: #ffce84; font-size: clamp(.65rem, 1.2vw, .86rem); font-weight: 800; letter-spacing: .085em; text-transform: uppercase; }
-.arena-objective strong { display: block; font-size: clamp(.82rem, 1.7vw, 1.25rem); line-height: 1.18; }
-.arena-objective .match-clock { padding: clamp(4px, 1vh, 12px) clamp(9px, 2vw, 20px); }
-.arena-objective .match-clock strong { color: #fff3d4; font-size: clamp(1.45rem, min(5vw, 7vh), 3.5rem); font-variant-numeric: tabular-nums; letter-spacing: -.025em; }
-.arena-objective .game-countdown { color: inherit; font: inherit; letter-spacing: inherit; }
+.projection-objective, .projection-arena .match-clock { padding: 5px 9px; color: #fff1d2; background: #211a2be8; border: 1px solid #d6a957; border-radius: 8px; box-shadow: 0 4px 18px #131022d9; text-align: center; }
+.projection-objective span, .projection-arena .match-clock > span { display: block; color: #ffce84; font-size: clamp(.65rem, 1.2vw, .86rem); font-weight: 800; letter-spacing: .085em; text-transform: uppercase; }
+.projection-objective strong { display: block; font-size: clamp(.82rem, 1.7vw, 1.25rem); line-height: 1.18; }
+.projection-arena .match-clock { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); display: grid; place-content: center; min-width: clamp(110px, 16vw, 190px); min-height: clamp(55px, 12vh, 105px); padding: clamp(4px, 1vh, 12px) clamp(9px, 2vw, 20px); background: #211a2b38; border-color: #d6a95770; box-shadow: 0 4px 16px #13102238; text-shadow: 0 1px 5px #100f21, 0 1px 8px #100f21; pointer-events: none; }
+.projection-arena .match-clock strong { color: #fff3d4; font-size: clamp(1.45rem, min(5vw, 7vh), 3.5rem); font-variant-numeric: tabular-nums; letter-spacing: -.025em; line-height: 1.18; }
 .project-player.survivor .project-name { color: #fff4bd; }
 .project-player.survivor .project-avatar::before { content: ""; position: absolute; inset: -10% -15%; z-index: -1; background: radial-gradient(ellipse, #ffeaa4b3, #ffa65044 59%, transparent 76%); }
 .project-player.survivor .avatar-icon { filter: drop-shadow(0 0 .11em #ffcd67) drop-shadow(0 0 .22em #ff9a53); }
@@ -244,6 +243,10 @@ input[type=file]::file-selector-button { color: var(--text); padding: 5px 8px; b
   .projection-heading .brand-mark { display: none; }
   .screen-btn { display: none; }
   .projection-status span { font-size: .78rem; }
+}
+@media (max-width: 600px) {
+  .projection-heading { grid-template-columns: minmax(0, 1fr) auto; }
+  .projection-objective { grid-column: 1 / -1; grid-row: 2; justify-self: center; }
 }
 .dialog-notice { padding: 8px 20px; color: #ffd3d8; background: #5e2837; font-size: .9rem; }
 .hero .hero-tagline { margin: 15px 0 0; color: var(--accent); font-weight: 760; }

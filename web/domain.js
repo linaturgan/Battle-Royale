@@ -101,6 +101,21 @@ export function gameStatus(game, now = Date.now()) {
   return deadline !== null && gameTime(game, now) >= deadline ? "finished" : game.status;
 }
 
+export function restartGame(game, now = Date.now()) {
+  if (!game || gameStatus(game, now) !== "finished") throw new Error("Cette partie doit être terminée pour être recommencée.");
+  game.status = "active";
+  game.playStartedAt = now;
+  delete game.clockStoppedAt;
+  delete game.solvedQuestions;
+  for (const player of game.players) {
+    player.health = maxHealth;
+    player.hidden = false;
+    delete player.hiddenUntil;
+    delete player.blockedUntil;
+    delete player.penaltyExempt;
+  }
+}
+
 export function isPlayerHidden(player, game, now = Date.now()) {
   return Boolean(!player.absent && player.health > 0 && player.hidden && (!player.hiddenUntil || player.hiddenUntil > gameTime(game, now)));
 }

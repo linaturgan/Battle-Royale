@@ -2,7 +2,7 @@ import {
   answerBlockDuration, answerGroups, answerRestriction, answerTurn, assignZones, canBeAttacked, canUseZone, defaultHideMinutes, defaultQuestionCounts,
   detectChapterNumber, gameDeadline, gameStatus, gameTime, gradeCode, importNames, importQuestions, isPlayerBlocked,
   isPlayerHidden, levels, maxHealth, numberQuestions, playerAvatars, questionSections, questionTextLimit,
-  recordAnswer, resurrectionQuestionCount, statuses, studentOrder, zones,
+  recordAnswer, restartGame, resurrectionQuestionCount, statuses, studentOrder, zones,
 } from "./domain.js";
 import { checkPupilSheet, downloadPdf } from "./pdf.js";
 import { arenaLayout } from "./arena.js";
@@ -21,6 +21,8 @@ const icons = {
   eye: '<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2"/>',
   hidden: '<path d="m3 3 18 18M10 6a9 9 0 0 1 2 0c6 0 10 6 10 6a19 19 0 0 1-3 3m-2 2c-2 1-3 1-5 1-6 0-10-6-10-6a18 18 0 0 1 4-4"/>',
   full: '<path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/>',
+  shield: '<path d="M12 22c5-2.5 8-6 8-11V5l-8-3-8 3v6c0 5 3 8.5 8 11Z"/>',
+  "shield-off": '<path d="m3 3 18 18M10 3l2-1 8 3v6c0 2-.4 3.6-1.2 5M4 5v6c0 5 3 8.5 8 11 1.4-.7 2.7-1.6 3.7-2.5"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   heart: '<path d="M12 21S2 15 2 8.7C2 4 8 2 12 7c4-5 10-3 10 1.7C22 15 12 21 12 21Z"/>',
@@ -225,17 +227,21 @@ function playerRow(player, { active, canTogglePenalty, avatar, restriction, time
   const blocked = player.blocked ? '<span class="badge blocked-label">' + icon("close") + "Bloqué" + countdown(player.blockedUntil, time) + "</span>" :
     restriction ? '<span class="badge blocked-label">' + icon("close") + "Attend son tour" + countdown(restriction.until, time) + "</span>" : "";
   const style = player.health === 0 ? "eliminated" : "";
+  const penaltyLabel = player.penaltyExempt ? "Réactiver le blocage" : "Désactiver le blocage";
+  const penalty = canTogglePenalty ? '<button type="button" class="icon-button penalty-toggle' +
+    (player.penaltyExempt ? ' penalty-exempt' : '') + '" data-action="toggle-penalty" data-id="' + h(player.id) +
+    '" aria-label="' + penaltyLabel + ' · ' + h(player.name) + '" title="' + penaltyLabel + '">' +
+    icon(player.penaltyExempt ? "shield-off" : "shield") + '</button>' : "";
   const detail = '<div class="row-text player-identity"><span class="' + style + '">' + avatarIcon(avatar) + '</span>' +
-    '<div class="row-name"><span class="' + style + '">' + h(player.name) + '</span>' + status + blocked + '</div></div>';
+    '<div class="row-name"><span class="player-name"><span class="' + style + '">' + h(player.name) + '</span>' + penalty + '</span>' +
+    status + blocked + '</div></div>';
   const actionButtons = zones.map((zone, index) =>
     '<button type="button" class="btn zone-action zone-' + index + '" data-action="answer-zone" data-id="' + h(player.id) +
     '" data-zone="' + index + '"' + (!active || player.blocked || !availableZones[index] || !canUseZone(player, index) ? " disabled" : "") +
     '>' + icon(zoneIcons[index]) + zone.title + '</button>').join("");
   const offTurn = active && !player.penaltyExempt && !player.blocked && restriction
     ? button("Erreur hors tour", "wrong", player.id, "wrong-answer", "close") : "";
-  const penalty = canTogglePenalty ? button(player.penaltyExempt ? "Réactiver le blocage" : "Désactiver le blocage",
-    "toggle-penalty", player.id, player.penaltyExempt ? "penalty-exempt outline" : "quiet") : "";
-  return "<li>" + detail + '<div class="row-actions player-actions">' + hearts(player) + actionButtons + offTurn + penalty + "</div></li>";
+  return "<li>" + detail + '<div class="row-actions player-actions">' + hearts(player) + actionButtons + offTurn + "</div></li>";
 }
 
 function correctionPage(game) {
@@ -256,7 +262,8 @@ function gamePage(game, view, now) {
   const active = status === "active";
   const canTogglePenalty = active || status === "paused";
   const next = { ready: ["Démarrer la partie", "active"], active: ["Mettre en pause", "paused"], paused: ["Reprendre la partie", "active"] }[status];
-  const statusButton = next ? button(next[0], "status-" + next[1], game.id, "primary", next[1] === "active" ? "play" : "") : "";
+  const statusButton = next ? button(next[0], "status-" + next[1], game.id, "primary", next[1] === "active" ? "play" : "") :
+    button("Recommencer la partie", "restart", game.id, "primary", "play");
   const completed = status === "finished";
   const present = game.players.filter(player => !player.absent);
   const remaining = present.filter(player => player.health > 0).length;
@@ -841,6 +848,9 @@ document.addEventListener("click", event => {
   }
   if (action === "rules") showRules(find("games", id));
   if (action.startsWith("status-")) statusChange(id, action.slice(7));
+  if (action === "restart") showDialog("Recommencer la partie",
+    "<p>Chaque élève repart avec trois cœurs. Les réponses validées, les pénalités et les décomptes sont réinitialisés.</p>",
+    "Recommencer", () => save(next => restartGame(next.games.find(game => game.id === id)), "La partie a recommencé."));
   if (action === "finish") showDialog("Terminer la partie", "<p>L’état final des élèves sera conservé.</p>", "Terminer", () => statusChange(id, "finished"));
   if (action === "answer-zone") showAnswerZone(route().id, id, Number(control.dataset.zone));
   if (action === "wrong") penalizeOffTurn(id);
@@ -895,9 +905,9 @@ function fitProjection() {
   const arena = document.querySelector(".projection-arena");
   if (!arena || !projectionData) return;
   const names = projectionData.players.filter(player => !player.absent).map(player => player.name);
-  const layout = arenaLayout(arena.clientWidth, arena.clientHeight, names, projectionId, projectionData.durationMinutes > 0);
-  arena.style.setProperty("--objective-width", layout.objective.width + "px");
-  arena.style.setProperty("--objective-height", layout.objective.height + "px");
+  const clock = arena.querySelector(".match-clock");
+  const center = clock ? { width: clock.offsetWidth, height: clock.offsetHeight } : null;
+  const layout = arenaLayout(arena.clientWidth, arena.clientHeight, names, projectionId, center);
   if (!layout.spots.length) return;
   arena.style.setProperty("--player-font", layout.fontSize + "px");
   arena.style.setProperty("--player-width", layout.tokenWidth + "px");
@@ -959,11 +969,11 @@ function renderProjection({ status, data }, fresh = true) {
     const avatars = playerAvatars(data.players.length, projectionId);
     app.innerHTML = '<main class="projection"><header class="projection-heading"><div class="projection-title"><span class="brand-mark">' + icon("bolt") +
       '</span><h1>' + h(data.title) + '</h1></div>' +
+      '<div class="projection-objective"><span>Objectif</span><strong>' +
+      (data.durationMinutes > 0 ? "Survivre jusqu’à la fin" : "Rester le dernier en jeu") + '</strong></div>' +
       '<div class="projection-status"><span>' + inPlay + " / " + present.length + " en jeu</span>" +
       button("Plein écran", "fullscreen", "", "subtle screen-btn", "full") +
-      '</div></header><div class="projection-arena"><aside class="arena-objective' + (data.durationMinutes > 0 ? ' timed' : '') + '">' +
-      matchClock(data, phase, time) + '<div class="objective-text"><span>Objectif</span><strong>' +
-      (data.durationMinutes > 0 ? "Survivre jusqu’à la fin" : "Rester le dernier en jeu") + '</strong></div></aside>' +
+      '</div></header><div class="projection-arena">' + matchClock(data, phase, time) +
       displayedPlayers.map((player, index) => player.absent ? "" : projectionPlayer(player, player.avatar || avatars[index], phase, time)).join("") +
       '</div><p class="projection-offline" hidden>Connexion interrompue. Reconnexion en cours…</p></main>';
     fitProjection();
