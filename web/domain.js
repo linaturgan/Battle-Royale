@@ -91,10 +91,12 @@ export function gameTime(game, now = Date.now()) {
   return game.clockStoppedAt || now;
 }
 
+export function gameDurationMinutes(game) {
+  return game.durationMinutes > 0 ? game.durationMinutes : defaultDurationMinutes;
+}
+
 export function gameDeadline(game) {
-  return game.durationMinutes > 0 && game.playStartedAt
-    ? game.playStartedAt + Math.round(game.durationMinutes * 60_000)
-    : null;
+  return game.playStartedAt ? game.playStartedAt + Math.round(gameDurationMinutes(game) * 60_000) : null;
 }
 
 export function gameStatus(game, now = Date.now()) {

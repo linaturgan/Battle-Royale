@@ -1,6 +1,6 @@
 import {
   answerBlockDuration, answerGroups, answerRestriction, answerTurn, assignZones, canBeAttacked, canUseZone, defaultDurationMinutes, defaultHideMinutes, defaultQuestionCounts,
-  detectChapterNumber, gameDeadline, gameStatus, gameTime, gradeCode, importNames, importQuestions, isPlayerBlocked,
+  detectChapterNumber, gameDeadline, gameDurationMinutes, gameStatus, gameTime, gradeCode, importNames, importQuestions, isPlayerBlocked,
   isPlayerHidden, levels, maxHealth, numberQuestions, playerAvatars, questionSections, questionTextLimit,
   recordAnswer, restartGame, resurrectionQuestionCount, statuses, studentOrder, zones,
 } from "./domain.js";
@@ -212,14 +212,13 @@ function turnBanner(turn, time) {
 }
 
 function matchClock(game, status, time) {
-  if (!(game.durationMinutes > 0)) return "";
   const deadline = gameDeadline(game);
   const elapsed = deadline !== null && time >= deadline;
   const label = elapsed ? "Temps écoulé" : status === "finished" ? "Partie terminée" :
     status === "paused" ? "En pause" : "Temps de jeu";
-  const digits = elapsed ? "0:00" : status === "finished" ? "" :
-    deadline === null ? countdownText(Math.round(game.durationMinutes * 60_000), 0) : countdown(deadline, time);
-  return '<div class="match-clock"><span>' + label + '</span>' + (digits ? '<strong>' + digits + '</strong>' : '') + '</div>';
+  const remaining = deadline === null ? (status === "finished" ? 0 : Math.round(gameDurationMinutes(game) * 60_000)) : deadline - time;
+  const digits = status === "active" && deadline !== null ? countdown(deadline, time) : countdownText(remaining, 0);
+  return '<div class="match-clock"><span>' + label + '</span><strong>' + digits + '</strong></div>';
 }
 
 const zoneIcons = ["bolt", "hidden", "heart", "plus"];
@@ -547,7 +546,7 @@ function gameSettings(item) {
     '<label>Cachette (minutes)<input type="number" min="0.01" step="any" name="hideMinutes" required value="' +
     h(item?.hideMinutes ?? defaultHideMinutes) + '"></label>' +
     '<label>Temps de jeu (minutes)<input type="number" min="0.1" step="any" name="durationMinutes" placeholder="30" value="' +
-    h(item ? item.durationMinutes : defaultDurationMinutes) + '"></label></div>' +
+    h(item ? gameDurationMinutes(item) : defaultDurationMinutes) + '"></label></div>' +
     '<label class="progressive-option"><input type="checkbox" name="progressiveStart"' + (item?.progressiveStart !== false ? " checked" : "") +
     '><span>Démarrage progressif <small class="field-help">Tours de parole pendant les cinq premières minutes</small></span></label>' +
     '<p class="field-help">Ressusciter comprend 3 questions : 1 moyenne et 2 difficiles.</p>' +
@@ -684,7 +683,6 @@ function statusChange(id, status) {
     const game = next.games.find(candidate => candidate.id === id);
     const now = Date.now();
     if (!game || !allowed[gameStatus(game, now)]?.includes(status)) throw new Error("Cette action n’est plus disponible.");
-    if (game.status === "ready" && status === "active") game.playStartedAt = now;
     if (status === "active" && game.clockStoppedAt) {
       const pausedFor = Math.max(0, now - game.clockStoppedAt);
       if (game.playStartedAt) game.playStartedAt += pausedFor;
@@ -700,6 +698,7 @@ function statusChange(id, status) {
       }
       delete game.clockStoppedAt;
     }
+    if (status === "active" && (game.status === "ready" || !game.playStartedAt)) game.playStartedAt = now;
     if (status === "paused" || status === "finished") game.clockStoppedAt ||= now;
     game.status = status;
   }, "État de la partie enregistré.");
@@ -948,8 +947,11 @@ function fitProjection() {
   // The drawing is centered with background-size: cover.
   const scale = Math.max(width / 1800, height / 1014);
   const trophyTop = height / 2 - 84 * scale;
-  const bottom = clock ? clock.offsetTop + clock.offsetHeight : height / 2 + 20 * scale;
-  const center = { y: (trophyTop + bottom) / 2, width: Math.max(100 * scale, clock?.offsetWidth ?? 0), height: bottom - trophyTop };
+  const trophyBase = height / 2 + 8 * scale;
+  const clockTop = trophyBase + Math.min(9, Math.max(5, height * .012));
+  clock.style.top = clockTop + "px";
+  const bottom = clockTop + clock.offsetHeight;
+  const center = { y: (trophyTop + bottom) / 2, width: Math.max(100 * scale, clock.offsetWidth), height: bottom - trophyTop };
   const layout = arenaLayout(width, height, names, projectionId, center);
   if (!layout.spots.length) return;
   arena.style.setProperty("--player-font", layout.fontSize + "px");
@@ -1014,8 +1016,7 @@ function renderProjection({ status, data }, fresh = true) {
     const avatars = playerAvatars(data.players.length, projectionId);
     app.innerHTML = '<main class="projection"><header class="projection-heading"><div class="projection-title"><span class="brand-mark">' + icon("bolt") +
       '</span><h1>' + h(data.title) + '</h1></div>' +
-      '<div class="projection-objective"><span>Objectif</span><strong>' +
-      (data.durationMinutes > 0 ? "Survivre jusqu’à la fin" : "Rester le dernier en jeu") + '</strong></div>' +
+      '<div class="projection-objective"><span>Objectif</span><strong>Survivre jusqu’à la fin</strong></div>' +
       '<div class="projection-status"><span>' + inPlay + " / " + present.length + " en jeu</span>" +
       button("", "toggle-sound", "", "subtle sound-btn") + button("Plein écran", "fullscreen", "", "subtle screen-btn", "full") +
       '</div></header><div class="projection-arena">' + matchClock(data, phase, time) +
